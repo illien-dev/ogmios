@@ -18,10 +18,11 @@ use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use tauri::AppHandle;
 
-use super::practice::{all_small, item};
+use super::practice::{all_small, item, plain};
 use super::profile::require_profile;
 use super::run;
 use crate::books::practice::{accepts_native, inflects, pass_progress, pick, seed, READY};
+use crate::books::sentences::Verdict;
 use crate::db::practice::{self, SittingRow};
 use crate::db::{books, profile, refresh};
 use crate::domain::{Direction, Refresh, RefreshAnswer, RefreshStep};
@@ -105,12 +106,18 @@ pub fn answer(
     if !refresh::left(&tx, &pass)?.contains(&word.id) {
         return Err(Error::Invalid("this word is not being asked".into()));
     }
-    let correct = accepts_native(
-        answer,
-        &word.translations,
-        (&native_lang, inflects(word.part_of_speech)),
-        spelling,
-    );
+    // A word of another kind from the root of the one asked for is not what
+    // the word means, here as in practice: "patada" for "kick", the verb,
+    // "cansar" for "tired".
+    let how = (native_lang.as_str(), spelling);
+    let judged = plain(&tx, &word, (Direction::Recognition, answer), how)?;
+    let correct = judged.verdict != Verdict::OtherKind
+        && accepts_native(
+            answer,
+            &word.translations,
+            (&native_lang, inflects(word.part_of_speech)),
+            spelling,
+        );
     let seq = practice::record(
         &tx,
         &pass.id,
@@ -351,6 +358,57 @@ mod tests {
         assert_eq!(again, missed);
         assert_eq!(summary, SittingSummary { done: 2, open: 0 });
         assert_eq!(readiness(&desk, &chapter), Some(READY));
+    }
+
+    #[test]
+    fn a_word_of_another_kind_is_a_miss_in_a_refresh_too() {
+        use crate::domain::PartOfSpeech;
+        // A chapter made ready with one word of this kind, which means
+        // `meaning` beside what `Desk` answered it with.
+        let one = |desk: &Desk, lemma: &str, kind: PartOfSpeech, meaning: &str| {
+            let taken = Word {
+                part_of_speech: Some(kind),
+                ..word(lemma, &[&translation(lemma)], 1)
+            };
+            let chapter = ready(desk, &[taken]);
+            desk.db
+                .lock()
+                .expect("db")
+                .execute(
+                    "INSERT INTO word_translations (word_id, text)
+                     SELECT id, ?1 FROM chapter_words",
+                    [meaning],
+                )
+                .expect("meaning");
+            begin(desk, &chapter)
+        };
+        // A verb of the stem of the adjective is not the adjective.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let pass = one(&desk, "tired", PartOfSpeech::Adjective, "cansado");
+        let miss = say(&desk, &pass, &pass.step, "cansar");
+        assert!(!miss.correct);
+        assert_eq!(miss.accepted, [translation("tired"), "cansado".to_owned()]);
+
+        // The adjective is, in either gender and number.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let pass = one(&desk, "tired", PartOfSpeech::Adjective, "cansado");
+        assert!(say(&desk, &pass, &pass.step, "cansadas").correct);
+
+        // Nor is a noun the look at a verb said is from its root.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let pass = one(&desk, "kick", PartOfSpeech::Verb, "patear");
+        desk.db
+            .lock()
+            .expect("db")
+            .execute(
+                "UPDATE chapter_words SET related = '[{\"text\":\"patada\",\"partOfSpeech\":\"noun\"}]'",
+                [],
+            )
+            .expect("related");
+        assert!(!say(&desk, &pass, &pass.step, "patada").correct);
     }
 
     #[test]

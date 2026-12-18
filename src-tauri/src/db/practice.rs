@@ -193,6 +193,35 @@ struct Looked {
 }
 
 impl Looked {
+    /// Whether the look said `text` is a word of another kind than the
+    /// word, which is of the kind `asked`: "fabricar", a verb, for the noun
+    /// "crafting" (`db::words::check`).
+    fn another(&self, asked: Option<PartOfSpeech>, text: &str) -> bool {
+        let same = key(text);
+        asked.is_some_and(|asked| {
+            self.related
+                .iter()
+                .any(|word| asked.is_another(word.part_of_speech) && key(&word.text) == same)
+        })
+    }
+
+    /// `all` without the ones the look said are words of another kind
+    /// ([`Self::another`]); all of them when that would leave none: a word
+    /// is asked with something.
+    fn own<T>(
+        &self,
+        asked: Option<PartOfSpeech>,
+        all: Vec<T>,
+        text: impl Fn(&T) -> &str,
+    ) -> Vec<T> {
+        if all.iter().all(|each| self.another(asked, text(each))) {
+            return all;
+        }
+        all.into_iter()
+            .filter(|each| !self.another(asked, text(each)))
+            .collect()
+    }
+
     fn load(conn: &Connection, id: &str) -> Result<Self> {
         let (context_there, context_back, related): (Option<bool>, Option<bool>, Option<String>) =
             conn.query_row(
@@ -335,13 +364,21 @@ pub fn word(conn: &Connection, id: &str) -> Result<WordRow> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let looked = Looked::load(conn, id)?;
-    let rows = meant(conn, id)?;
+    // What the look at the word said is a word of another kind is none of
+    // its translations, whatever chapter or sentence of its sense says it.
+    let rows = looked.own(part_of_speech, meant(conn, id)?, |row| &row.0);
     let also = said_also(&rows)?;
     let accepted: Vec<(String, bool, Option<String>)> = rows
         .into_iter()
         .map(|(text, extracted, in_form, _)| (text, extracted, in_form))
         .collect();
     let shown = Used::load(conn, Some(&key))?.order(conn, (&key, id), part_of_speech)?;
+    let shown = looked.own(part_of_speech, shown, |text| text);
+    let mut added = match super::senses::of(conn, id)? {
+        Some(sense) => super::senses::added(conn, &sense)?,
+        None => Vec::new(),
+    };
+    added.retain(|text| !looked.another(part_of_speech, text));
     let said: HashMap<String, String> = accepted
         .iter()
         .filter(|(_, extracted, _)| *extracted)
@@ -389,10 +426,7 @@ pub fn word(conn: &Connection, id: &str) -> Result<WordRow> {
         unsaid,
         also,
         english,
-        added: match super::senses::of(conn, id)? {
-            Some(sense) => super::senses::added(conn, &sense)?,
-            None => Vec::new(),
-        },
+        added,
     })
 }
 

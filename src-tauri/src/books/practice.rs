@@ -755,6 +755,87 @@ pub fn off_base(
         && !is_base(answer, base, (lang, true), spelling)
 }
 
+/// How an adjective of the learner's language ends in the feminine: the
+/// ending of the masculine and the ending of the feminine, without their
+/// accents ("cansado", "cansada"; "hablador", "habladora").
+const FEMININES: [(&str, &[(&str, &str)]); 1] = [("es", &[("o", "a"), ("", "a")])];
+
+/// How an adverb made from an adjective ends in the learner's language.
+const ADVERBS: [(&str, &[&str]); 1] = [("es", &["mente"])];
+
+/// What a word may be the plural or the feminine of, itself included, by
+/// the endings of a language: "cansado" for "cansadas", "feliz" for
+/// "felices", "hablador" for "habladora". Without accents.
+fn bases(word: &str, lang: &str) -> Vec<String> {
+    let plurals = PLURALS
+        .iter()
+        .find(|(tag, _)| *tag == lang)
+        .map_or(&[][..], |(_, list)| list);
+    let feminines = FEMININES
+        .iter()
+        .find(|(tag, _)| *tag == lang)
+        .map_or(&[][..], |(_, list)| list);
+    let mut all = vec![word.to_owned()];
+    for (single, plural) in plurals {
+        if let Some(stem) = word.strip_suffix(plural) {
+            all.push(format!("{stem}{single}"));
+        }
+    }
+    let masculine: Vec<String> = all
+        .iter()
+        .flat_map(|each| {
+            feminines.iter().filter_map(move |(masculine, feminine)| {
+                Some(format!("{}{masculine}", each.strip_suffix(feminine)?))
+            })
+        })
+        .collect();
+    all.extend(masculine);
+    all
+}
+
+/// What kind of word an answer is, when it is not one of the `accepted`
+/// translations of an adjective: none of them as written, nor in another
+/// gender, number or both ("cansadas", "felices", "parecida al liquen"). An
+/// adjective is taken by its stem ([`accepts_native`]), and a stem is
+/// shared by words that are no adjective: "cansar" and "cansó" for
+/// "cansado", "peligro" for "peligroso", "felizmente" for "feliz". A verb
+/// is told by its infinitive or its gerund and an adverb by its ending; any
+/// other word is of a kind code cannot name. None for the adjective itself,
+/// and in a language whose genders are not told.
+pub fn not_the_adjective(answer: &str, accepted: &[String], lang: &str) -> Option<PartOfSpeech> {
+    let lang = primary(lang);
+    FEMININES.iter().find(|(tag, _)| *tag == lang)?;
+    let words = |text: &str| -> Vec<String> {
+        meant_words(text, (&lang, true))
+            .iter()
+            .map(|word| plain(word))
+            .collect()
+    };
+    let given = words(answer);
+    let first = given.first()?;
+    let same = accepted.iter().any(|each| {
+        let said = words(each);
+        said.len() == given.len()
+            && said.iter().zip(&given).all(|(left, right)| {
+                let other = bases(right, &lang);
+                bases(left, &lang).iter().any(|base| other.contains(base))
+            })
+    });
+    if same {
+        return None;
+    }
+    let ends = |endings: &[&str]| endings.iter().any(|ending| first.ends_with(ending));
+    Some(
+        if is_base(answer, &[], (&lang, true), Spelling::Lenient) || ends(listed(&GERUNDS, &lang)) {
+            PartOfSpeech::Verb
+        } else if ends(listed(&ADVERBS, &lang)) {
+            PartOfSpeech::Adverb
+        } else {
+            PartOfSpeech::Other
+        },
+    )
+}
+
 /// The translations a word is `shown` as, the one the learner answers with
 /// most first. Each of their right `answers` English → native counts for the
 /// first translation it is as written ([`accepts`]), or else for the first
@@ -1403,6 +1484,39 @@ fn part(text: &str, marked: bool) -> SentencePart {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_adjective_is_itself_in_another_gender_or_number_and_no_other_word_of_its_stem() {
+        let accepted: Vec<String> = ["cansado", "parecido al liquen", "feliz", "hablador"]
+            .iter()
+            .map(|each| (*each).to_owned())
+            .collect();
+        let kind = |answer: &str| super::not_the_adjective(answer, &accepted, "es-MX");
+        for same in [
+            "cansado",
+            "Cansada",
+            "cansados",
+            "cansadas",
+            "estar cansado",
+            "la cansada",
+            "parecida al liquen",
+            "felices",
+            "habladoras",
+        ] {
+            assert_eq!(kind(same), None, "{same}");
+        }
+        // The stemmer takes all of these for "cansado" or "feliz".
+        for verb in ["cansar", "cansarse", "cansando"] {
+            assert_eq!(kind(verb), Some(super::PartOfSpeech::Verb), "{verb}");
+        }
+        assert_eq!(kind("felizmente"), Some(super::PartOfSpeech::Adverb));
+        for other in ["cansó", "cansa", "cansancio"] {
+            assert_eq!(kind(other), Some(super::PartOfSpeech::Other), "{other}");
+        }
+        // A language whose genders are not told says nothing.
+        let tired = ["fatigué".to_owned()];
+        assert_eq!(super::not_the_adjective("fatiguer", &tired, "fr"), None);
+    }
+
     use std::collections::HashSet;
 
     use super::*;

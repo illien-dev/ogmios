@@ -608,6 +608,11 @@ const wordCheckSchema = z.object({
   /** Words from the root of its translations, in another kind. */
   related: z.array(relatedWordSchema),
   /**
+   * What kind of word each translation the word came with is, in the same
+   * order: one of another kind than the word is taken away by code.
+   */
+  kinds: z.array(partOfSpeechSchema),
+  /**
    * The id of the sense given with the word that it is in its sentence: the
    * same meaning, said with other words. Null when it is none of them.
    */

@@ -221,6 +221,7 @@ mod tests {
                             context_there: false,
                             context_back: false,
                             related: Vec::new(),
+                            kinds: Vec::new(),
                             same_as: None,
                         };
                     }
@@ -240,6 +241,7 @@ mod tests {
                             context_there: false,
                             context_back: false,
                             related: Vec::new(),
+                            kinds: Vec::new(),
                             same_as: None,
                         };
                     }
@@ -262,6 +264,7 @@ mod tests {
                         context_there: false,
                         context_back: false,
                         related: Vec::new(),
+                        kinds: Vec::new(),
                         same_as: word
                             .senses
                             .keys()

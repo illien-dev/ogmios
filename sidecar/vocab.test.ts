@@ -550,6 +550,28 @@ describe("looking again at the words taken from a book", () => {
     expect(system).toContain('"patada" (noun) beside "patear" (verb)');
   });
 
+  test("a translation is a word of the kind the word is", () => {
+    const check = vocabCheckSystemPrompt(taken);
+    for (const system of [check, vocabExtractSystemPrompt(params)]) {
+      expect(system).toContain('never "fabricar"');
+      expect(system).toContain("a noun for a noun");
+    }
+    // The look says what each translation is; code takes the others away.
+    expect(check).toContain(
+      "kinds: for each of the translations the word came with",
+    );
+    expect(check).toContain('"crear artesanalmente" a verb');
+    expect(check).toContain("never the kind of the English word");
+    expect(check).toContain('"despertar" is a noun for "awakening"');
+    // "I was right" does not take a verb for a noun either.
+    expect(vocabJudgeSystemPrompt(disputed)).toContain(
+      "A word of another kind",
+    );
+    expect(
+      vocabJudgeSystemPrompt({ ...disputed, direction: "production" }),
+    ).not.toContain("A word of another kind");
+  });
+
   test("a past is said in every person: English says none", () => {
     expect(vocabLabelSystemPrompt()).toContain(
       "inFormPersons: for each of inForm",
@@ -587,11 +609,13 @@ describe("looking again at the words taken from a book", () => {
       contextThere: true,
       contextBack: true,
       related: [{ text: "mopeo", partOfSpeech: "noun" }],
+      kinds: ["noun", "noun"],
     });
     expect(checked.checks[1]).toMatchObject({
       id: "w2",
       fits: true,
       sameAs: null,
+      kinds: ["other"],
     });
     expect(
       await ask("vocabCheck", { nativeLang: "es", words: [] }),

@@ -561,6 +561,11 @@ pub struct WordCheck {
     pub context_back: bool,
     /// Words from the root of its translations, in another kind.
     pub related: Vec<RelatedWord>,
+    /// What kind of word each translation it came with is, in the same
+    /// order: one of another kind than the word is taken away
+    /// (`db::words::check`).
+    #[serde(default)]
+    pub kinds: Vec<crate::domain::PartOfSpeech>,
     /// The sense given with the word that it is in its sentence; none when
     /// it is none of them.
     #[serde(default)]

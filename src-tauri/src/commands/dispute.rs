@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use tauri::AppHandle;
 
-use super::practice::{asked_off, blanked, by_word, english, other_kind, step};
+use super::practice::{asked_off, blanked, by_word, english, off_adjective, other_kind, step};
 use super::profile::{agent, require_profile};
 use super::run;
 use crate::agent::protocol::{VocabJudgeParams, VocabVerdict};
@@ -58,7 +58,8 @@ fn refuse_other_kind(conn: &Connection, word_id: &str, given: &str) -> Result<()
     let related = word
         .part_of_speech
         .map(|kind| (kind, word.related.as_slice()));
-    if other_kind(related, given, (&native_lang, spelling)).is_some() {
+    let how = (native_lang.as_str(), spelling);
+    if other_kind(related, given, how).is_some() || off_adjective(&word, given, how).is_some() {
         return Err(Error::Invalid(
             "a word of another kind is not the kind asked for".into(),
         ));
