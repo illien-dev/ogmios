@@ -53,8 +53,10 @@ the old one.
 ## Code rules
 
 - Tests first for logic; never finish with a failing or skipped test.
-- Data stored before a change must gain what the change adds: a new field on
-  stored rows ships with its backfill and a test that starts from old rows.
+- Every feature, change or fix reaches what users already have on their
+  machine: stored rows, prepared chapters, settings and files gain what it adds
+  or corrects, by a migration or backfill with a test that starts from old rows.
+  Say when it shows: at once, or after a background run.
 - Tailwind utilities only; tokens in `src/styles/global.css` `@theme`, never a
   hex or arbitrary value in a component. UI strings go through i18n (en + es).
 - Never disable a lint rule, add a suppression or loosen `.oxlintrc.jsonc`,
