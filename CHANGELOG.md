@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.7](https://github.com/illien-dev/ogmios/compare/v0.40.6...v0.40.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* take only a word of the kind asked for as a translation ([#120](https://github.com/illien-dev/ogmios/issues/120)) ([bb4279a](https://github.com/illien-dev/ogmios/commit/bb4279ac90c1eff423d05ed60cd2ca2f4ca13df8))
+
 ## [0.40.6](https://github.com/illien-dev/ogmios/compare/v0.40.5...v0.40.6) (2026-12-05)
 
 
