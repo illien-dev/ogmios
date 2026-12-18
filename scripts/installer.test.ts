@@ -99,6 +99,45 @@ test("an update shows its window restored and in front of everything", () => {
   expect(update).toContain("user32::SetForegroundWindow(p $HWNDPARENT)");
 });
 
+test("a helper still running is stopped before its file is touched", () => {
+  // The updater ends the app the moment it starts the installer, and the
+  // helper the app started may outlive it: Windows refuses to replace the
+  // file of a running process, and the learner is asked to abort or ignore.
+  const template = text(nsis.template);
+  const stop = '!insertmacro OG_STOP_HELPER "{{this}}"';
+  const order = (section: string, steps: string[]): number[] => {
+    const body = template.split(`Section ${section}`)[1] ?? "";
+    return steps.map((step) => body.indexOf(step));
+  };
+  const install = order("Install", [
+    "!insertmacro CheckIfAppIsRunning",
+    stop,
+    'File "${MAINBINARYSRCPATH}"',
+    'File /a "/oname={{this}}"',
+  ]);
+  const uninstall = order("Uninstall", [
+    "!insertmacro CheckIfAppIsRunning",
+    stop,
+    'Delete "$INSTDIR\\${MAINBINARYNAME}.exe"',
+    String.raw`Delete "$INSTDIR\\{{this}}"`,
+  ]);
+  for (const steps of [install, uninstall]) {
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  }
+
+  const macro =
+    text(nsis.installerHooks).split("!macro OG_STOP_HELPER NAME")[1] ?? "";
+  const body = macro.split("!macroend")[0] ?? "";
+  // Killed, then waited for: the file stays locked until the process is gone.
+  const kill = body.indexOf('KillProcessCurrentUser "${NAME}"');
+  const gone = body.indexOf('FindProcessCurrentUser "${NAME}"');
+  expect(kill).toBeGreaterThan(-1);
+  expect(gone).toBeGreaterThan(kill);
+  expect(body).toContain('KillProcess "${NAME}"');
+  expect(body).toContain('FindProcess "${NAME}"');
+});
+
 test("the template does not show the stock wizard pages", () => {
   const template = text(nsis.template);
   const stock = [

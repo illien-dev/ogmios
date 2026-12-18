@@ -1,9 +1,10 @@
 ; Forked from tauri-cli v2.11.5 (crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi).
 ;
 ; Tauri's installer with Ogmios's pages. Only the list of pages differs from
-; the original, and each difference is marked "Ogmios:"; the pages themselves
-; are in ui.nsh. What is installed, and the /P /R /NS /UPDATE flags the in-app
-; updater runs this with, are Tauri's, untouched.
+; the original, and the helpers the app left running are stopped before their
+; files are touched; each difference is marked "Ogmios:", and the pages and
+; that stop are in ui.nsh. What is installed, and the /P /R /NS /UPDATE flags
+; the in-app updater runs this with, are Tauri's, untouched.
 ;
 ; When Tauri is updated, scripts/installer.test.ts fails until this file is
 ; compared with the new original and the first line names the new version.
@@ -579,6 +580,11 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; Ogmios: stop the helpers the app left running, whose files are locked
+  {{#each binaries}}
+    !insertmacro OG_STOP_HELPER "{{this}}"
+  {{/each}}
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
@@ -715,6 +721,11 @@ Section Uninstall
   !endif
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
+  ; Ogmios: stop the helpers the app left running, whose files are locked
+  {{#each binaries}}
+    !insertmacro OG_STOP_HELPER "{{this}}"
+  {{/each}}
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

@@ -363,6 +363,31 @@ Var OgRun
   FunctionEnd
 !macroend
 
+; A helper the app started and left running. The updater ends the app the
+; moment it starts this installer, and the helper may outlive it while it
+; finishes a call: Windows refuses to replace or delete the file of a running
+; process. It is ended, then waited for, up to five seconds: killed is not gone.
+!macro OG_STOP_HELPER NAME
+  !if "${INSTALLMODE}" == "currentUser"
+    nsis_tauri_utils::KillProcessCurrentUser "${NAME}"
+  !else
+    nsis_tauri_utils::KillProcess "${NAME}"
+  !endif
+  Pop $R0
+  ${ForEach} $R1 1 50 + 1
+    !if "${INSTALLMODE}" == "currentUser"
+      nsis_tauri_utils::FindProcessCurrentUser "${NAME}"
+    !else
+      nsis_tauri_utils::FindProcess "${NAME}"
+    !endif
+    Pop $R0
+    ${If} $R0 <> 0
+      ${Break}
+    ${EndIf}
+    Sleep 100
+  ${Next}
+!macroend
+
 ; Before the pages: the window itself.
 !macro OG_DEFINES
   ; The title bar says the app's name, not "Ogmios Setup".
