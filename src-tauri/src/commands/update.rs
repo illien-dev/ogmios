@@ -6,8 +6,10 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::agent::Agent;
 use crate::domain::{UpdateDownload, UpdateInfo};
 use crate::error::{Error, Result};
+use crate::AppState;
 
 /// The release `download_update` fetched, kept until `install_update`
 /// restarts into it. Never on disk: closing the app first drops it.
@@ -82,9 +84,26 @@ pub async fn download_update(app: AppHandle, held: State<'_, Downloaded>) -> Res
     Ok(())
 }
 
+/// Runs `install` with the sidecar stopped. On Windows the updater starts the
+/// installer and ends this process at once, without dropping anything: a
+/// sidecar left running outlives the app while it finishes a call, and the
+/// installer cannot replace its file. It starts again only if `install` fails.
+fn replacing_the_sidecar(agent: &Agent, install: impl FnOnce() -> Result<()>) -> Result<()> {
+    agent.stop();
+    let installed = install();
+    if installed.is_err() {
+        agent.resume();
+    }
+    installed
+}
+
 /// Installs the downloaded release, then restarts into it.
 #[tauri::command]
-pub async fn install_update(app: AppHandle, held: State<'_, Downloaded>) -> Result<()> {
+pub async fn install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    held: State<'_, Downloaded>,
+) -> Result<()> {
     let (update, bytes) = held
         .0
         .lock()
@@ -92,7 +111,7 @@ pub async fn install_update(app: AppHandle, held: State<'_, Downloaded>) -> Resu
         .take()
         .ok_or_else(|| Error::NotFound("no downloaded update".into()))?;
     crate::window::save(&app);
-    update.install(bytes).map_err(update_error)?;
+    replacing_the_sidecar(&state.agent, || update.install(bytes).map_err(update_error))?;
     app.restart()
 }
 
@@ -100,7 +119,35 @@ pub async fn install_update(app: AppHandle, held: State<'_, Downloaded>) -> Resu
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{due, REPORT_EVERY};
+    use super::{due, replacing_the_sidecar, REPORT_EVERY};
+    use crate::agent::Agent;
+    use crate::error::Error;
+
+    /// An agent whose sidecar would be `true`: whether it may start is all
+    /// these tests ask.
+    fn agent() -> Agent {
+        Agent::new(Some(vec!["true".into()]))
+    }
+
+    #[test]
+    fn the_sidecar_is_stopped_while_the_installer_runs() {
+        let agent = agent();
+        let installed = replacing_the_sidecar(&agent, || {
+            assert!(agent.is_stopped());
+            Ok(())
+        });
+        assert!(installed.is_ok());
+        // The app restarts from here: nothing may start the old file again.
+        assert!(agent.is_stopped());
+    }
+
+    #[test]
+    fn an_update_that_fails_gives_the_sidecar_back() {
+        let agent = agent();
+        let failed = replacing_the_sidecar(&agent, || Err(Error::Update("no disk".into())));
+        assert_eq!(failed.expect_err("failed").to_string(), "no disk");
+        assert!(!agent.is_stopped());
+    }
 
     const SOON: Duration = Duration::from_millis(5);
 

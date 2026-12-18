@@ -51,6 +51,10 @@ const PARAGRAPH_TIMEOUT: Duration = Duration::from_secs(120);
 const STALE_SIDECAR: &str =
     "The ogmios-agent helper is from another build of Ogmios. Restart the app; in development, restart `bun run tauri:dev`.";
 
+/// What a call is told while an update replaces the sidecar's file.
+const STOPPED: &str =
+    "Ogmios is installing an update. Restart the app if it does not restart by itself.";
+
 /// 32-bit FNV-1a of the text's bytes, whatever its line endings: the hash
 /// `sidecar/fingerprint.ts` takes.
 fn fingerprint_of(text: &str) -> u32 {
@@ -119,6 +123,8 @@ pub struct Agent {
     /// sidecar always starts in the same one.
     workdir: Option<PathBuf>,
     process: Mutex<Option<Process>>,
+    /// Set while an update replaces the sidecar's file: no process may start.
+    stopped: AtomicBool,
     config: Mutex<Config>,
     next_id: AtomicU64,
 }
@@ -137,6 +143,7 @@ impl Agent {
             command,
             workdir: None,
             process: Mutex::new(None),
+            stopped: AtomicBool::new(false),
             config: Mutex::new(Config::default()),
             next_id: AtomicU64::new(1),
         }
@@ -157,6 +164,24 @@ impl Agent {
             config.version += 1;
             config.params = Some(params);
         }
+    }
+
+    /// Ends the sidecar, whatever it is doing, and keeps another from
+    /// starting: Windows refuses to replace the file of a running process,
+    /// and the installer an update starts replaces this one.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
+        // Dropping the process kills it and waits until it is gone.
+        *lock(&self.process) = None;
+    }
+
+    /// Lets the sidecar start again, for an update that did not install.
+    pub fn resume(&self) {
+        self.stopped.store(false, Ordering::Release);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
     }
 
     pub fn is_configured(&self) -> bool {
@@ -341,6 +366,11 @@ impl Agent {
 
     /// The live process, spawning a fresh one if there is none or it died.
     fn running<'a>(&self, slot: &'a mut Option<Process>) -> Result<&'a mut Process> {
+        // Read under the process lock `stop` takes after setting it: a call
+        // either sees it, or starts a process that `stop` then ends.
+        if self.is_stopped() {
+            return Err(Error::Provider(STOPPED.into()));
+        }
         if slot
             .as_ref()
             .is_some_and(|p| !p.alive.load(Ordering::Acquire))
@@ -606,6 +636,40 @@ mod tests {
         // The first process may not have been reaped yet; one call may fail.
         let second = agent.check().or_else(|_| agent.check()).expect("respawned");
         assert!(second.ok);
+    }
+
+    /// A sidecar that reads every request and answers none.
+    const SILENT: &str = "while IFS= read -r line; do :; done";
+
+    #[test]
+    fn stopping_ends_the_process_under_a_call_in_flight() {
+        let agent = Arc::new(fake(SILENT));
+        let caller = {
+            let agent = Arc::clone(&agent);
+            std::thread::spawn(move || agent.models())
+        };
+        while lock(&agent.process).is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        agent.stop();
+        assert!(lock(&agent.process).is_none());
+        let err = caller.join().expect("the caller").expect_err("no answer");
+        assert_eq!(err.to_string(), "The agent stopped unexpectedly");
+    }
+
+    #[test]
+    fn a_stopped_agent_starts_no_process_until_it_resumes() {
+        let agent = fake(ECHO);
+        agent.stop();
+        let err = agent
+            .chat(&chat_params(), &mut |_| {})
+            .expect_err("stopped");
+        assert_eq!(err.kind(), "provider");
+        assert_eq!(err.to_string(), STOPPED);
+        assert!(lock(&agent.process).is_none());
+        agent.resume();
+        let result = agent.chat(&chat_params(), &mut |_| {}).expect("chat");
+        assert_eq!(result.text, "Hello");
     }
 
     #[test]
