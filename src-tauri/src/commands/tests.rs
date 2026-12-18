@@ -834,7 +834,10 @@ fn words_stored_without_a_kind_are_labelled_through_the_sidecar() {
         words::finish(&conn, &chapter, Depth::Most, &list, Utc::now()).expect("words");
         chapter
     };
-    assert_eq!(label_all(ctx, &mut Sidecar(ctx)).expect("label"), 1);
+    assert_eq!(
+        label_all(ctx, &mut Sidecar(ctx), &|| None).expect("label"),
+        1
+    );
     let listed = words::list(&ctx.conn().expect("conn"), &chapter).expect("list");
     // The fake calls every word it labels a verb.
     assert_eq!(listed[0].part_of_speech, Some(PartOfSpeech::Verb));
@@ -933,8 +936,14 @@ fn a_word_taken_in_the_wrong_sense_is_put_right_through_the_sidecar() {
         words::finish(&conn, &chapter, Depth::Most, &list, Utc::now()).expect("words");
         chapter
     };
-    assert_eq!(check_all(ctx, &mut Sidecar(ctx)).expect("check"), 1);
-    assert_eq!(label_all(ctx, &mut Sidecar(ctx)).expect("label"), 2);
+    assert_eq!(
+        check_all(ctx, &mut Sidecar(ctx), &|| None).expect("check"),
+        1
+    );
+    assert_eq!(
+        label_all(ctx, &mut Sidecar(ctx), &|| None).expect("label"),
+        2
+    );
     let conn = ctx.conn().expect("conn");
     let row = |key: &str| {
         let id = words::id_by_key(&conn, &chapter, key)

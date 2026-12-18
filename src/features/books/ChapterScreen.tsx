@@ -115,7 +115,7 @@ export function ChapterScreen({
     // first: the list shows it, and the sentences are written knowing it.
     let live = true;
     const fill = async (): Promise<void> => {
-      const labelled = await labelWords().catch(() => 0);
+      const labelled = await labelWords(chapter.id).catch(() => 0);
       if (labelled > 0 && live) {
         // A list that cannot be read again stays as it is.
         const found = await getChapterWords(chapter.id).catch(() => null);

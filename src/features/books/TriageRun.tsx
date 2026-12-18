@@ -120,7 +120,7 @@ export function TriageRun({
     // base form until a labelling run says them: the cards take them once it
     // is over, the marks untouched. A run already under way is waited for.
     const relabel = async (): Promise<void> => {
-      await labelWords().catch(() => 0);
+      await labelWords(chapterId).catch(() => 0);
       const found = await getChapterWords(chapterId).catch(() => null);
       if (found !== null && live) {
         setWords((shown) => shown && renewed(shown, found));
