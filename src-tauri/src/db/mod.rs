@@ -73,6 +73,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("meanings.sql"),
     include_str!("known.sql"),
     include_str!("whole.sql"),
+    include_str!("kinds.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -183,7 +184,10 @@ mod tests {
         )
         .expect("rows");
 
-        prepare(&conn).expect("prepare");
+        // That migration alone: the next one has other words looked at.
+        for sql in &MIGRATIONS[45..46] {
+            conn.execute_batch(sql).expect("migration");
+        }
         let checked = |id: &str| -> bool {
             conn.query_row(
                 "SELECT checked FROM chapter_words WHERE id = ?1",
@@ -204,6 +208,73 @@ mod tests {
             )
             .expect("translation");
         assert_eq!(kept, "parecido al liquen");
+    }
+
+    #[test]
+    fn migration_forty_seven_has_a_word_lose_the_translations_of_another_kind() {
+        use crate::agent::protocol::{RelatedWord, WordCheck};
+        use crate::domain::PartOfSpeech;
+        let conn = Connection::open_in_memory().expect("open");
+        for sql in &MIGRATIONS[..46] {
+            conn.execute_batch(sql).expect("migration");
+        }
+        conn.pragma_update(None, "user_version", 46)
+            .expect("version");
+        // As a database kept before this has them: looked at already, the
+        // noun with a verb among what it means.
+        conn.execute_batch(
+            r#"INSERT INTO profile (id, native_lang, ui_lang, goal, variant, level)
+               VALUES (1, 'es', 'es', 'travel', 'us', 'intermediate');
+             INSERT INTO books VALUES ('b', 'B', NULL, 'epub', 'h', 'b.epub', '2026-01-01');
+             INSERT INTO book_chapters (id, book_id, idx, title, words, text)
+             VALUES ('c', 'b', 0, '', 1, 'text');
+             INSERT INTO chapter_words (id, chapter_id, key, lemma, forms, sentence, occurrences,
+                                        depth, created_at, part_of_speech, checked, related)
+             VALUES ('crafting', 'c', 'crafting', 'crafting', '["crafting"]',
+                     'A magic core (crafting material).', 1, 'most', '2026-01-01', 'noun', 1,
+                     '[]'),
+                    ('saying', 'c', 'at a loss', 'at a loss', '["at a loss"]',
+                     'He was at a loss.', 1, 'most', '2026-01-01', 'expression', 1, '[]');
+             INSERT INTO word_translations (word_id, text) VALUES
+               ('crafting', 'fabricación'), ('crafting', 'fabricar'), ('saying', 'perdido');"#,
+        )
+        .expect("rows");
+
+        prepare(&conn).expect("prepare");
+        // An expression is said in words of any kind: it is not asked about.
+        let waiting: Vec<String> = words::unchecked(&conn)
+            .expect("unchecked")
+            .into_iter()
+            .map(|word| word.id)
+            .collect();
+        assert_eq!(waiting, ["crafting"]);
+        // Until that look, it is asked as it was kept.
+        let kept = practice::word(&conn, "crafting").expect("word");
+        assert_eq!(kept.translations, ["fabricación", "fabricar"]);
+
+        let look = WordCheck {
+            id: "crafting".into(),
+            fits: true,
+            part_of_speech: PartOfSpeech::Noun,
+            transitive: false,
+            verb_form: None,
+            base: None,
+            translations: vec!["fabricación".into()],
+            context_there: false,
+            context_back: false,
+            related: Vec::new(),
+            kinds: vec![PartOfSpeech::Noun, PartOfSpeech::Verb],
+            same_as: None,
+        };
+        assert!(words::check(&conn, "crafting", &look).expect("check"));
+        let row = practice::word(&conn, "crafting").expect("word");
+        assert_eq!(row.translations, ["fabricación"]);
+        assert_eq!(row.shown, ["fabricación"]);
+        let verb = RelatedWord {
+            text: "fabricar".into(),
+            part_of_speech: PartOfSpeech::Verb,
+        };
+        assert_eq!(row.related, [verb]);
     }
 
     #[test]

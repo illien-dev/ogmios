@@ -24,8 +24,8 @@ use crate::books::irregular::regularity;
 use crate::books::practice::pick;
 use crate::books::practice::{
     accepts, accepts_english, accepts_native, articles, asked_in, blank, fills, in_forms, inflects,
-    is_base, is_extra, mark, mark_apart, next, off_base, pace, progress, progress_over, seed,
-    session_questions, sizes, SIZES,
+    is_base, is_extra, mark, mark_apart, next, not_the_adjective, off_base, pace, progress,
+    progress_over, seed, session_questions, sizes, SIZES,
 };
 use crate::books::sentences::{bare, choose, fixes, inflected, or_other, Banked, Verdict};
 use crate::books::spelling::Spelling;
@@ -579,6 +579,13 @@ pub(super) fn plain(
         other_kind(related, answer, how)
     })
     .flatten();
+    // An adjective is right in either gender and number: any other word of
+    // its stem is of another kind, and is told so.
+    let kind = kind.or_else(|| {
+        (direction == Direction::Recognition)
+            .then(|| off_adjective(word, answer, how))
+            .flatten()
+    });
     if kind.is_some() {
         verdict = Verdict::OtherKind;
     }
@@ -630,6 +637,27 @@ pub(super) fn other_kind(
             asked,
             given: word.part_of_speech,
         })
+}
+
+/// The kind asked for and the kind given, when an answer English → native
+/// to an adjective is taken for one of its translations by its stem and is
+/// no form of that adjective (`books::practice::not_the_adjective`):
+/// "cansar", a verb, for "cansado"; "peligro" for "peligroso", of a kind
+/// code cannot name. None for the adjective in another gender or number,
+/// and for any other word.
+pub(super) fn off_adjective(
+    word: &WordRow,
+    answer: &str,
+    (lang, spelling): (&str, Spelling),
+) -> Option<KindReminder> {
+    let asked = word
+        .part_of_speech
+        .filter(|kind| *kind == PartOfSpeech::Adjective)?;
+    if !accepts_native(answer, &word.translations, (lang, true), spelling) {
+        return None;
+    }
+    let given = not_the_adjective(answer, &word.translations, lang)?;
+    Some(KindReminder { asked, given })
 }
 
 /// [`off_form`] of an answer English → native to a verb called by another
@@ -1824,6 +1852,113 @@ pub mod tests {
             t0(),
         );
         assert!(matches!(refused, Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn another_word_of_the_stem_of_an_adjective_is_told_the_kind_asked_for() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let tired = Word {
+            part_of_speech: Some(PartOfSpeech::Adjective),
+            ..word("tired", &["cansado", "peligroso"], 1)
+        };
+        let chapter = desk.chapter("b", &[tired]);
+        let sitting = desk.start(&chapter, t0());
+        let first = item(&sitting.step).clone();
+        assert_eq!(first.direction, Direction::Recognition);
+        let say = |text: &str, second: bool| {
+            let shown = Shown {
+                second,
+                ..Shown::default()
+            };
+            answer_shown(
+                desk.ctx(),
+                &sitting.id,
+                (&first.word_id, first.direction),
+                (text, shown),
+                t0(),
+            )
+            .expect("answer")
+        };
+        // The stem of "cansado" is the stem of a verb too: it is no answer.
+        let kind = |given| {
+            Some(KindReminder {
+                asked: PartOfSpeech::Adjective,
+                given,
+            })
+        };
+        let reminded = say("cansar", false);
+        assert!(reminded.again && !reminded.correct);
+        assert_eq!(reminded.other_kind, kind(PartOfSpeech::Verb));
+        // A noun of its stem is of a kind code cannot name.
+        let reminded = say("peligro", false);
+        assert!(reminded.again && !reminded.correct);
+        assert_eq!(reminded.other_kind, kind(PartOfSpeech::Other));
+        // The adjective is right in either gender and number.
+        assert!(say("cansadas", false).correct);
+        // Given again it is a miss, and the model is not asked to undo it.
+        let missed = say("cansó", true);
+        assert!(!missed.again && !missed.correct);
+        let refused = crate::commands::dispute::dispute(
+            desk.ctx(),
+            missed.answer_id,
+            &mut |_| panic!("the model is not asked"),
+            t0(),
+        );
+        assert!(matches!(refused, Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn a_verb_kept_as_a_translation_of_a_noun_is_no_answer_once_it_is_looked_at() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let came = ["fabricación", "fabricar", "elaborar"];
+        let crafting = Word {
+            part_of_speech: Some(PartOfSpeech::Noun),
+            ..word("crafting", &came, 1)
+        };
+        let chapter = desk.chapter("b", &[crafting]);
+        let sitting = desk.start(&chapter, t0());
+        let first = item(&sitting.step).clone();
+        assert_eq!(first.direction, Direction::Recognition);
+        // The look says what kind each translation is: code takes the verbs.
+        let look = crate::agent::protocol::WordCheck {
+            id: first.word_id.clone(),
+            fits: true,
+            part_of_speech: PartOfSpeech::Noun,
+            transitive: false,
+            verb_form: None,
+            base: None,
+            translations: came.iter().map(|each| (*each).to_owned()).collect(),
+            context_there: false,
+            context_back: false,
+            related: Vec::new(),
+            kinds: vec![PartOfSpeech::Noun, PartOfSpeech::Verb, PartOfSpeech::Verb],
+            same_as: None,
+        };
+        crate::db::words::check(&desk.db.lock().expect("db"), &first.word_id, &look)
+            .expect("check");
+        let say = |text: &str| {
+            answer_shown(
+                desk.ctx(),
+                &sitting.id,
+                (&first.word_id, first.direction),
+                (text, Shown::default()),
+                t0(),
+            )
+            .expect("answer")
+        };
+        let reminded = say("fabricar");
+        assert!(reminded.again && !reminded.correct);
+        let kind = KindReminder {
+            asked: PartOfSpeech::Noun,
+            given: PartOfSpeech::Verb,
+        };
+        assert_eq!(reminded.other_kind, Some(kind));
+        // The noun is right, and the verbs are listed as accepted no more.
+        let right = say("fabricación");
+        assert!(right.correct);
+        assert_eq!(right.accepted, ["fabricación"]);
     }
 
     #[test]

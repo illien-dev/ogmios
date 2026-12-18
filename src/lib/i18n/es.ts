@@ -724,6 +724,8 @@ export const es: Catalog<typeof en> = {
         "Lo entendiste con la frase. Volverá para que la aciertes sin ella.",
       otherKind:
         "Recuerda: busco «{{asked}}»{{form}}, no «{{given}}». {{title}}: {{meaning}} Prueba otra vez.",
+      askedKind:
+        "Recuerda: busco «{{asked}}»{{form}}. {{title}}: {{meaning}} Prueba otra vez.",
       exact: "En esta frase:",
       regularity: {
         regular: "regular",

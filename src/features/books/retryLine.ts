@@ -35,8 +35,10 @@ export function retryKey(
  * What reminds the learner of the kind of word asked for, when they gave a
  * word of another kind from its root ("patada" for "kicked"): both kinds,
  * the form a verb is asked in, and in a few words what the kind asked for
- * is. Null when either is no
- * kind worth naming: the line for the wrong form says it then.
+ * is. A word given whose kind is not known ("peligro" for "dangerous", told
+ * apart from the adjective by code alone) is reminded of the kind asked for
+ * only. Null when the kind asked for is none worth naming: the line for the
+ * wrong form says it then.
  */
 export function kindLine(
   kind: KindReminder | null,
@@ -45,7 +47,7 @@ export function kindLine(
 ): string | null {
   const asked = kind?.asked ?? "other";
   const given = kind?.given ?? "other";
-  if (asked === "other" || given === "other") {
+  if (asked === "other") {
     return null;
   }
   const name = t(`books.chapter.partOfSpeech.${asked}`);
@@ -55,11 +57,22 @@ export function kindLine(
     verbForm === null || verbForm === "base"
       ? ""
       : ` (${t(`books.sitting.verbForm.${verbForm}`)})`;
+  const title = name.charAt(0).toUpperCase() + name.slice(1);
+  const said = meaning.charAt(0).toLowerCase() + meaning.slice(1);
+  // A word code only knows is not of the kind asked for: that kind alone.
+  if (given === "other") {
+    return t("books.sitting.askedKind", {
+      asked: name,
+      form,
+      title,
+      meaning: said,
+    });
+  }
   return t("books.sitting.otherKind", {
     asked: name,
     form,
     given: t(`books.chapter.partOfSpeech.${given}`),
-    title: name.charAt(0).toUpperCase() + name.slice(1),
-    meaning: meaning.charAt(0).toLowerCase() + meaning.slice(1),
+    title,
+    meaning: said,
   });
 }

@@ -185,6 +185,12 @@ describe("the prompt that looks at sentences again", () => {
     expect(prompt).toContain('not "nociones"');
   });
 
+  test("adds to what a word means only words of its kind", () => {
+    const prompt = sentenceReviewSystemPrompt(review);
+    expect(prompt).toContain("never a word of another kind than the word is");
+    expect(prompt).toContain('never "fabricar", a verb');
+  });
+
   test("asks for the other translations in the form of the hint, and the form of a verb", () => {
     const prompt = sentenceReviewSystemPrompt(review);
     expect(prompt).toContain("- hints:");

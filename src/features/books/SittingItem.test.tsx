@@ -962,6 +962,37 @@ describe("telling which word is meant", () => {
     expect(held.sent).toEqual([["patada", false]]);
   });
 
+  test("a word that is not of the kind asked for, of a kind not known, is told that kind alone", async () => {
+    const user = userEvent.setup();
+    stage(
+      {
+        ...SHOWN,
+        prompt: "dangerous",
+        partOfSpeech: "adjective",
+        verbForm: null,
+        context: null,
+        sentenceId: null,
+      },
+      (_answer, second) => ({
+        ...PLAIN,
+        correct: false,
+        accepted: second ? ["peligroso"] : [],
+        step: "next",
+        again: !second,
+        otherKind: second ? null : { asked: "adjective", given: "other" },
+      }),
+    );
+    await user.type(
+      screen.getByLabelText("Your translation"),
+      "peligro{Enter}",
+    );
+    expect(
+      await screen.findByText(
+        "Remember: I'm asking for “adjective”. Adjective: describes a noun. Try once more.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("a word written alike to another one climbs from what it is not to its sentence", async () => {
     const user = userEvent.setup();
     const sentence = [

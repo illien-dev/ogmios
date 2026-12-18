@@ -240,6 +240,7 @@ function fakeChecks(params: VocabCheckParams): VocabChecks {
           contextThere: false,
           contextBack: false,
           related: [],
+          kinds: word.translations.map(() => word.partOfSpeech ?? "other"),
           sameAs: null,
         };
       }
@@ -255,6 +256,8 @@ function fakeChecks(params: VocabCheckParams): VocabChecks {
         contextThere: true,
         contextBack: true,
         related: [{ text: `${base}o`, partOfSpeech: "noun" }],
+        // What it came with are words of the noun it was taken for.
+        kinds: word.translations.map(() => "noun" as const),
         sameAs: null,
       };
     }),

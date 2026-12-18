@@ -54,6 +54,28 @@ wire_enum!(PartOfSpeech {
     Expression => "expression",
     Other => "other",
 });
+
+impl PartOfSpeech {
+    /// The kind a word of the learner's language is told apart by: a noun,
+    /// a verb, an adjective or an adverb. A phrasal verb is a verb there.
+    /// None for an expression and for anything else: it is said in words of
+    /// any kind.
+    fn class(self) -> Option<Self> {
+        match self {
+            Self::Verb | Self::PhrasalVerb => Some(Self::Verb),
+            Self::Noun | Self::Adjective | Self::Adverb => Some(self),
+            Self::Expression | Self::Other => None,
+        }
+    }
+
+    /// Whether a word of the kind `said` is no answer to a word of this
+    /// kind: "fabricar", a verb, for the noun "crafting". Only between a
+    /// noun, a verb, an adjective and an adverb: an expression is of no
+    /// kind to be another.
+    pub fn is_another(self, said: Self) -> bool {
+        matches!((self.class(), said.class()), (Some(asked), Some(given)) if asked != given)
+    }
+}
 // The form a verb has in the sentence it is asked with.
 wire_enum!(VerbForm {
     Base => "base",

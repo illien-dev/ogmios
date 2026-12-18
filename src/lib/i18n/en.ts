@@ -728,6 +728,8 @@ export const en = {
         "You got it with the sentence. It will come back so you can get it without.",
       otherKind:
         "Remember: I'm asking for “{{asked}}”{{form}}, not “{{given}}”. {{title}}: {{meaning}} Try once more.",
+      askedKind:
+        "Remember: I'm asking for “{{asked}}”{{form}}. {{title}}: {{meaning}} Try once more.",
       exact: "In this sentence:",
       regularity: {
         regular: "regular",

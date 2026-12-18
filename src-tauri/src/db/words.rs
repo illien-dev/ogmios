@@ -666,10 +666,17 @@ pub fn unchecked(conn: &Connection) -> Result<Vec<CheckWord>> {
 
 /// The words a look says are from the root of a word's translations, in
 /// another kind, that are none of the `translations` it keeps: each once.
-fn related(look: &WordCheck, translations: &[String]) -> Vec<RelatedWord> {
+/// The translations taken from the word for being of another kind
+/// ([`of_its_kind`]) come first: an answer that is one of them is told the
+/// kind asked for, as any other word from that root is.
+fn related(
+    look: &WordCheck,
+    translations: &[String],
+    strangers: &[RelatedWord],
+) -> Vec<RelatedWord> {
     let mut seen: Vec<String> = translations.iter().map(|each| key(each)).collect();
     let mut kept = Vec::new();
-    for word in &look.related {
+    for word in strangers.iter().chain(&look.related) {
         let text = word.text.trim();
         let same = key(text);
         if same.is_empty() || word.part_of_speech == look.part_of_speech || seen.contains(&same) {
@@ -682,6 +689,88 @@ fn related(look: &WordCheck, translations: &[String]) -> Vec<RelatedWord> {
         });
     }
     kept
+}
+
+/// Of the translations a word is left with after a look (`kept`), the ones
+/// that are words of the kind the look says the word is, and the ones that
+/// are not, each with its kind: "fabricar", a verb, kept for the noun
+/// "crafting" beside "fabricación". The model only says what kind each is;
+/// which stay is decided here. What the look says of each translation the
+/// word came with (`had`, `WordCheck::kinds`) is what that translation is;
+/// a look that did not say one kind for each says nothing of them. Any
+/// other translation is of another kind when the look lists it as a word
+/// of another kind from the same root. Only a noun, a verb, an adjective
+/// and an adverb are told apart (`PartOfSpeech::is_another`).
+///
+/// A word is never left with nothing: one whose translations are all of
+/// another kind takes the ones the look gives of its own kind, and keeps
+/// what it has when the look gives none.
+fn of_its_kind(
+    look: &WordCheck,
+    had: &[String],
+    kept: Vec<String>,
+) -> (Vec<String>, Vec<RelatedWord>) {
+    let said: Vec<(String, PartOfSpeech)> = if look.kinds.len() == had.len() {
+        had.iter()
+            .map(|each| key(each))
+            .zip(look.kinds.iter().copied())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let another = |text: &str| -> Option<PartOfSpeech> {
+        let same = key(text);
+        let kind = match said.iter().find(|(held, _)| *held == same) {
+            Some((_, kind)) => *kind,
+            None => {
+                look.related
+                    .iter()
+                    .find(|word| key(&word.text) == same)?
+                    .part_of_speech
+            }
+        };
+        look.part_of_speech.is_another(kind).then_some(kind)
+    };
+    let mut own = Vec::new();
+    let mut strangers = Vec::new();
+    for text in &kept {
+        match another(text) {
+            Some(kind) => strangers.push(RelatedWord {
+                text: text.trim().to_owned(),
+                part_of_speech: kind,
+            }),
+            None => own.push(text.clone()),
+        }
+    }
+    if strangers.is_empty() {
+        return (kept, strangers);
+    }
+    if own.is_empty() {
+        own = look
+            .translations
+            .iter()
+            .filter(|each| !key(each).is_empty() && another(each).is_none())
+            .cloned()
+            .collect();
+    }
+    if own.is_empty() {
+        (kept, Vec::new())
+    } else {
+        (own, strangers)
+    }
+}
+
+/// Leaves a word with the translations `kept` of the ones it `had`, when a
+/// look took some from it ([`of_its_kind`]); whether it did. Its sentences
+/// stay: they gloss the same word.
+fn trimmed(conn: &Connection, id: &str, (had, kept): (&[String], &[String])) -> Result<bool> {
+    let held = |all: &[String], text: &String| all.iter().any(|each| key(each) == key(text));
+    if had.iter().all(|each| held(kept, each)) && kept.iter().all(|each| held(had, each)) {
+        return Ok(false);
+    }
+    replace_translations(conn, id, kept)?;
+    super::senses::assign(conn, id)?;
+    Ok(true)
 }
 
 /// Gives a word these translations in place of the ones it was prepared
@@ -908,9 +997,12 @@ fn looked(conn: &Connection, id: &str, look: &WordCheck) -> Result<bool> {
     let kept: Vec<String> = if matches!(found, Look::Other | Look::Translations) {
         look.translations.clone()
     } else {
-        had
+        had.clone()
     };
-    let related = related(look, &kept);
+    // A translation of another kind than the word is none of its own: a
+    // card that shows a noun does not take a verb for it.
+    let (kept, strangers) = of_its_kind(look, &had, kept);
+    let related = related(look, &kept, &strangers);
     conn.execute(
         "UPDATE chapter_words SET context_there = ?2, context_back = ?3, related = ?4
          WHERE id = ?1",
@@ -922,9 +1014,9 @@ fn looked(conn: &Connection, id: &str, look: &WordCheck) -> Result<bool> {
         ],
     )?;
     match found {
-        Look::Fits => Ok(false),
+        Look::Fits => trimmed(conn, id, (&had, &kept)),
         Look::Translations => {
-            replace_translations(conn, id, &look.translations)?;
+            replace_translations(conn, id, &kept)?;
             super::senses::assign(conn, id)?;
             Ok(true)
         }
@@ -934,6 +1026,7 @@ fn looked(conn: &Connection, id: &str, look: &WordCheck) -> Result<bool> {
                  WHERE id = ?1",
                 params![id, new_base, look.verb_form],
             )?;
+            trimmed(conn, id, (&had, &kept))?;
             Ok(true)
         }
         Look::Other => {
@@ -949,7 +1042,7 @@ fn looked(conn: &Connection, id: &str, look: &WordCheck) -> Result<bool> {
                     new_base.filter(|_| whole.is_none())
                 ],
             )?;
-            replace_translations(conn, id, &look.translations)?;
+            replace_translations(conn, id, &kept)?;
             match whole {
                 // Its sentences go with it, under what it is called now.
                 Some(whole) => call(conn, id, &whole)?,
@@ -1374,6 +1467,7 @@ pub mod tests {
             context_there: false,
             context_back: false,
             related: Vec::new(),
+            kinds: Vec::new(),
             same_as: None,
         }
     }
@@ -1483,6 +1577,7 @@ pub mod tests {
             context_there: false,
             context_back: false,
             related: Vec::new(),
+            kinds: Vec::new(),
             same_as: None,
         };
         let had = ["ciclomotor".to_owned(), "moto pequeña".to_owned()];
@@ -1525,6 +1620,181 @@ pub mod tests {
         assert_eq!(judged(("kicked", "He kicked it."), past, &base), Look::Base);
         let kept = (Some(verb), Some("kick"));
         assert_eq!(judged(("kicked", "He kicked it."), kept, &base), Look::Fits);
+    }
+
+    /// "crafting", a noun in "crafting material", as a chapter kept it.
+    fn crafting(conn: &Connection, translations: &[&str]) -> String {
+        crate::db::profile::save_profile(conn, &crate::db::profile::tests::profile())
+            .expect("profile");
+        let chapter = book(conn, "b", &["text"]).remove(0);
+        let taken = Word {
+            part_of_speech: Some(PartOfSpeech::Noun),
+            sentence: "The magic core of a lesser monster (crafting material).".into(),
+            ..word("crafting", translations, 1)
+        };
+        finish(conn, &chapter, Depth::Most, &[taken], Utc::now()).expect("finish");
+        id_by_key(conn, &chapter, "crafting")
+            .expect("id")
+            .expect("word")
+    }
+
+    /// A look that says a word of the kind `kind` fits, gives `said` for
+    /// its translations, and says what kind each one it came with is.
+    fn kinds(kind: PartOfSpeech, said: &[&str], kinds: &[PartOfSpeech]) -> WordCheck {
+        WordCheck {
+            id: String::new(),
+            fits: true,
+            part_of_speech: kind,
+            transitive: false,
+            verb_form: None,
+            base: None,
+            translations: said.iter().map(|each| (*each).to_owned()).collect(),
+            context_there: false,
+            context_back: false,
+            related: Vec::new(),
+            kinds: kinds.to_vec(),
+            same_as: None,
+        }
+    }
+
+    #[test]
+    fn a_look_takes_from_a_word_the_translations_of_another_kind() {
+        let conn = open_in_memory().expect("db");
+        let (noun, verb) = (PartOfSpeech::Noun, PartOfSpeech::Verb);
+        let came = [
+            "fabricación",
+            "elaboración artesanal",
+            "fabricar",
+            "elaborar",
+            "crear artesanalmente",
+            "manufactura",
+            "confección",
+        ];
+        let id = crafting(&conn, &came);
+        // As the chapter kept it, a verb is taken for the noun.
+        let before = crate::db::practice::word(&conn, &id).expect("word");
+        assert!(before.translations.contains(&"fabricar".to_owned()));
+
+        let look = kinds(noun, &came, &[noun, noun, verb, verb, verb, noun, noun]);
+        assert!(check(&conn, &id, &look).expect("check"));
+        let nouns = [
+            "fabricación",
+            "elaboración artesanal",
+            "manufactura",
+            "confección",
+        ];
+        assert_eq!(extracted(&conn, &id).expect("means"), nouns);
+        let row = crate::db::practice::word(&conn, &id).expect("word");
+        assert_eq!(row.translations, nouns);
+        assert_eq!(row.shown, nouns);
+        // They are kept as words of another kind: an answer that is one of
+        // them is told the kind asked for.
+        let told: Vec<(&str, PartOfSpeech)> = row
+            .related
+            .iter()
+            .map(|each| (each.text.as_str(), each.part_of_speech))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("fabricar", verb),
+                ("elaborar", verb),
+                ("crear artesanalmente", verb)
+            ]
+        );
+        // Whatever a sentence of its sense says since, the verb is none of
+        // what the noun means.
+        crate::db::senses::add(&conn, &id, "fabricar").expect("gloss");
+        crate::db::senses::add(&conn, &id, "producción").expect("gloss");
+        let row = crate::db::practice::word(&conn, &id).expect("word");
+        assert_eq!(row.added, ["producción"]);
+        assert!(!row.translations.contains(&"fabricar".to_owned()));
+        assert!(row.translations.contains(&"producción".to_owned()));
+    }
+
+    #[test]
+    fn a_look_that_cannot_tell_the_kinds_or_would_leave_nothing_takes_nothing() {
+        let (noun, verb) = (PartOfSpeech::Noun, PartOfSpeech::Verb);
+        let came = ["fabricación", "fabricar"];
+        // One kind short: it says nothing of them.
+        let conn = open_in_memory().expect("db");
+        let id = crafting(&conn, &came);
+        assert!(!check(&conn, &id, &kinds(noun, &came, &[noun])).expect("check"));
+        assert_eq!(extracted(&conn, &id).expect("means"), came);
+
+        // All of another kind, and none of its own given: it keeps them.
+        let verbs = ["fabricar", "elaborar"];
+        let conn = open_in_memory().expect("db");
+        let id = crafting(&conn, &verbs);
+        assert!(!check(&conn, &id, &kinds(noun, &verbs, &[verb, verb])).expect("check"));
+        assert_eq!(extracted(&conn, &id).expect("means"), verbs);
+        let row = crate::db::practice::word(&conn, &id).expect("word");
+        assert_eq!(row.related, [], "nothing asked for is another kind");
+
+        // All of another kind, and the look gives its own: they are its.
+        let conn = open_in_memory().expect("db");
+        let id = crafting(&conn, &verbs);
+        let look = kinds(noun, &["fabricación", "fabricar"], &[verb, verb]);
+        assert!(check(&conn, &id, &look).expect("check"));
+        assert_eq!(extracted(&conn, &id).expect("means"), ["fabricación"]);
+    }
+
+    #[test]
+    fn only_a_noun_a_verb_an_adjective_and_an_adverb_are_told_apart() {
+        use PartOfSpeech as Kind;
+        assert!(Kind::Noun.is_another(Kind::Verb));
+        assert!(Kind::Verb.is_another(Kind::Noun));
+        assert!(Kind::Adjective.is_another(Kind::Adverb));
+        assert!(Kind::PhrasalVerb.is_another(Kind::Noun));
+        assert!(!Kind::Noun.is_another(Kind::Noun));
+        // A phrasal verb is a verb in the learner's language.
+        assert!(!Kind::PhrasalVerb.is_another(Kind::Verb));
+        assert!(!Kind::Verb.is_another(Kind::PhrasalVerb));
+        // An expression is said in words of any kind, and any word in one.
+        assert!(!Kind::Expression.is_another(Kind::Verb));
+        assert!(!Kind::Noun.is_another(Kind::Expression));
+        assert!(!Kind::Noun.is_another(Kind::Other));
+
+        // So an expression keeps a verb, and a phrasal verb its verbs.
+        let came = ["tener una oportunidad".to_owned(), "poder".to_owned()];
+        let look = kinds(
+            Kind::Expression,
+            &["tener una oportunidad", "poder"],
+            &[Kind::Verb, Kind::Verb],
+        );
+        assert_eq!(
+            of_its_kind(&look, &came, came.to_vec()),
+            (came.to_vec(), Vec::new())
+        );
+        let look = kinds(Kind::PhrasalVerb, &[], &[Kind::Verb, Kind::Verb]);
+        assert_eq!(
+            of_its_kind(&look, &came, came.to_vec()),
+            (came.to_vec(), Vec::new())
+        );
+    }
+
+    #[test]
+    fn what_a_look_says_a_translation_is_comes_before_its_related_words() {
+        let (noun, adjective) = (PartOfSpeech::Noun, PartOfSpeech::Adjective);
+        let had = ["joven".to_owned(), "juvenil".to_owned()];
+        let young = RelatedWord {
+            text: "joven".into(),
+            part_of_speech: noun,
+        };
+        // "joven" is a noun too: said to be an adjective here, it stays.
+        let mut look = kinds(adjective, &["joven", "juvenil"], &[adjective, adjective]);
+        look.related = vec![young.clone()];
+        assert_eq!(
+            of_its_kind(&look, &had, had.to_vec()),
+            (had.to_vec(), Vec::new())
+        );
+        // With no kind said of them, one listed as a word of another kind
+        // is one.
+        look.kinds.clear();
+        assert_eq!(
+            of_its_kind(&look, &had, had.to_vec()),
+            (vec!["juvenil".to_owned()], vec![young])
+        );
     }
 
     #[test]
@@ -2124,6 +2394,7 @@ pub mod tests {
             context_there: false,
             context_back: false,
             related: Vec::new(),
+            kinds: Vec::new(),
             same_as: Some(sense.to_owned()),
         };
         let sense = |id: &str| {
