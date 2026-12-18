@@ -617,6 +617,16 @@ pub fn unlabelled(conn: &Connection) -> Result<Vec<LabelWord>> {
     Ok(words)
 }
 
+/// The ids of the words of a chapter: the ones a run in the background puts
+/// to the model first when that chapter is the one open.
+pub fn of_chapter(conn: &Connection, chapter: &str) -> Result<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT id FROM chapter_words WHERE chapter_id = ?1")?;
+    let ids = stmt
+        .query_map([chapter], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
 /// Every word not looked at yet against its sentence, of any book: what it
 /// is called, the sentence it was taken from, the kind it was taken for and
 /// the translations it was taken with (`check`). And every word looked at

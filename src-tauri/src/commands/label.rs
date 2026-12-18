@@ -11,9 +11,12 @@
 //! labelled, what it has already is never said again, and a word the model
 //! says nothing of stays as it was, to be asked about on the next run. It runs in the background, a few
 //! words a request, each answer stored as it arrives. The database is never
-//! held while the model answers.
+//! held while the model answers. The words of the chapter on screen go
+//! first, and those of a chapter opened while a run is under way go next: a
+//! learner is not kept waiting for every word of every book.
 
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
 
 use tauri::AppHandle;
 
@@ -46,13 +49,36 @@ impl Model for Sidecar<'_> {
     }
 }
 
+/// The chapter on screen, asked for before every request.
+pub type Open<'a> = &'a dyn Fn() -> Option<String>;
+
+/// The next words to put to the model, taken out of those waiting: the ones
+/// of the chapter open, then the others, each in the order it waits in.
+fn next<T>(
+    ctx: Ctx<'_>,
+    open: Open<'_>,
+    waiting: &mut Vec<T>,
+    id: impl Fn(&T) -> &str,
+) -> Result<Vec<T>> {
+    let first = match open() {
+        Some(chapter) => words::of_chapter(&*ctx.conn()?, &chapter)?,
+        None => HashSet::new(),
+    };
+    let (mut next, rest): (Vec<T>, Vec<T>) = std::mem::take(waiting)
+        .into_iter()
+        .partition(|word| first.contains(id(word)));
+    next.extend(rest);
+    *waiting = next.split_off(next.len().min(WORDS_PER_CALL));
+    Ok(next)
+}
+
 /// Looks at every word not looked at yet against its sentence, of any
 /// book, and puts right the ones taken for another word written the same
 /// way (`words::check`); how many were. A word the model says nothing of,
 /// or whose request failed, is looked at on the next run. A word put right
 /// is said in its form by the labels that run after it.
-pub fn check_all(ctx: Ctx<'_>, model: &mut dyn Model) -> Result<u32> {
-    let (waiting, native_lang) = {
+pub fn check_all(ctx: Ctx<'_>, model: &mut dyn Model, open: Open<'_>) -> Result<u32> {
+    let (mut waiting, native_lang) = {
         let conn = ctx.conn()?;
         let Some(profile) = crate::db::profile::get_profile(&conn)? else {
             return Ok(0);
@@ -60,10 +86,14 @@ pub fn check_all(ctx: Ctx<'_>, model: &mut dyn Model) -> Result<u32> {
         (words::unchecked(&conn)?, profile.native_lang)
     };
     let mut put_right = 0_u32;
-    for chunk in waiting.chunks(WORDS_PER_CALL) {
+    loop {
+        let chunk = next(ctx, open, &mut waiting, |word| &word.id)?;
+        if chunk.is_empty() {
+            break;
+        }
         let asked = model.check(&VocabCheckParams {
             native_lang: native_lang.clone(),
-            words: chunk.to_vec(),
+            words: chunk.clone(),
         });
         // A request that fails leaves its words for the next run; the
         // others are looked at all the same.
@@ -81,12 +111,16 @@ pub fn check_all(ctx: Ctx<'_>, model: &mut dyn Model) -> Result<u32> {
 }
 
 /// Labels every word still to be labelled, of any book; how many were.
-pub fn label_all(ctx: Ctx<'_>, model: &mut dyn Model) -> Result<u32> {
-    let waiting = words::unlabelled(&*ctx.conn()?)?;
+pub fn label_all(ctx: Ctx<'_>, model: &mut dyn Model, open: Open<'_>) -> Result<u32> {
+    let mut waiting = words::unlabelled(&*ctx.conn()?)?;
     let mut labelled = 0_u32;
-    for chunk in waiting.chunks(WORDS_PER_CALL) {
+    loop {
+        let chunk = next(ctx, open, &mut waiting, |word| &word.id)?;
+        if chunk.is_empty() {
+            break;
+        }
         let answer = model.label(&VocabLabelParams {
-            words: chunk.to_vec(),
+            words: chunk.clone(),
         })?;
         let conn = ctx.conn()?;
         for label in &answer.labels {
@@ -119,24 +153,33 @@ pub fn label_all(ctx: Ctx<'_>, model: &mut dyn Model) -> Result<u32> {
 /// One run at a time: a second one waits, and then finds nothing to do.
 static RUNNING: Mutex<()> = Mutex::new(());
 
-/// Labels each stored word still to be labelled; how many were.
+/// The chapter opened last: the one whose words a run takes next.
+static OPEN: Mutex<Option<String>> = Mutex::new(None);
+
+fn open() -> Option<String> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Labels each stored word still to be labelled, the words of the chapter
+/// open first; how many were.
 #[tauri::command]
-pub async fn label_words(app: AppHandle) -> Result<u32> {
+pub async fn label_words(app: AppHandle, chapter_id: String) -> Result<u32> {
     run(app, move |_, ctx| {
-        let _one = RUNNING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Said before waiting for a run under way: that run goes on with the
+        // words of this chapter, and this call then finds nothing to do.
+        *OPEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(chapter_id);
+        let _one = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
         // The screen stays quiet about it; the reason is said here. The
-        // labels come first: the words of the chapter open are not kept
-        // waiting for a look at every word of every book. The words that
-        // look puts right are labelled after it.
-        let labelled =
-            label_all(ctx, &mut Sidecar(ctx)).inspect_err(|err| eprintln!("label words: {err}"))?;
-        let put_right = check_all(ctx, &mut Sidecar(ctx))
+        // labels come first, then the look at each word against its
+        // sentence. The words that look puts right are labelled after it.
+        let labelled = label_all(ctx, &mut Sidecar(ctx), &open)
+            .inspect_err(|err| eprintln!("label words: {err}"))?;
+        let put_right = check_all(ctx, &mut Sidecar(ctx), &open)
             .inspect_err(|err| eprintln!("check words: {err}"))
             .unwrap_or(0);
         let relabelled = if put_right > 0 {
-            label_all(ctx, &mut Sidecar(ctx)).inspect_err(|err| eprintln!("label words: {err}"))?
+            label_all(ctx, &mut Sidecar(ctx), &open)
+                .inspect_err(|err| eprintln!("label words: {err}"))?
         } else {
             0
         };
@@ -308,7 +351,10 @@ mod tests {
             skips: vec!["fog"],
             ..Stub::default()
         };
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 1);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            1
+        );
         // Only the words without a kind are asked about.
         assert_eq!(stub.asked, [["peep", "fog"]]);
         assert_eq!(
@@ -322,10 +368,16 @@ mod tests {
 
         // The one the model said nothing of is asked about again, alone.
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 1);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            1
+        );
         assert_eq!(stub.asked, [["fog"]]);
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 0);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            0
+        );
         assert_eq!(stub.asked, Vec::<Vec<String>>::new());
     }
 
@@ -363,7 +415,10 @@ mod tests {
         };
 
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 2);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            2
+        );
         // Each lacks the form its sentence has it in; not a noun.
         assert_eq!(stub.asked, [["give up", "trot"]]);
         assert_eq!(transitive("give up"), Some(true));
@@ -385,7 +440,10 @@ mod tests {
             ("give up".to_owned(), Some(PartOfSpeech::PhrasalVerb))
         );
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 0);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            0
+        );
     }
 
     #[test]
@@ -421,7 +479,10 @@ mod tests {
         assert_eq!(waiting[0].translations, ["jurar", "prometer"]);
 
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 1);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            1
+        );
         assert_eq!(stub.asked, [["sworn"]]);
         let (sworn, peep) = rows();
         assert_eq!(sworn.shown_as(), ["jurardo", "prometerdo"]);
@@ -431,7 +492,10 @@ mod tests {
         // What it had, it keeps.
         assert_eq!(sworn.verb_form, Some(VerbForm::PastParticiple));
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 0);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            0
+        );
         assert_eq!(stub.asked, Vec::<Vec<String>>::new());
     }
 
@@ -474,7 +538,10 @@ mod tests {
             .all(|(lemma, said)| *lemma != "wipe away" && said.len() == 2));
 
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 2);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            2
+        );
         let conn = desk.db.lock().expect("db");
         let id = |key: &str| {
             words::id_by_key(&conn, &chapter, key)
@@ -532,7 +599,10 @@ mod tests {
             .expect("sentence");
 
         let mut stub = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut stub).expect("check"), 1);
+        assert_eq!(
+            check_all(desk.ctx(), &mut stub, &|| None).expect("check"),
+            1
+        );
         assert_eq!(stub.looked, [["hedge", "moped"]]);
         let row = |key: &str| {
             let conn = desk.db.lock().expect("db");
@@ -555,11 +625,17 @@ mod tests {
 
         // Each is looked at once.
         let mut again = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut again).expect("check"), 0);
+        assert_eq!(
+            check_all(desk.ctx(), &mut again, &|| None).expect("check"),
+            0
+        );
         assert_eq!(again.looked, Vec::<Vec<String>>::new());
 
         // Its translations are then said in its form.
-        assert_eq!(label_all(desk.ctx(), &mut again).expect("label"), 1);
+        assert_eq!(
+            label_all(desk.ctx(), &mut again, &|| None).expect("label"),
+            1
+        );
         assert_eq!(again.asked, [["moped"]]);
         assert_eq!(row("moped").shown_as(), ["andar deprimidodo"]);
     }
@@ -597,7 +673,10 @@ mod tests {
             .expect("old rows");
 
         let mut stub = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut stub).expect("check"), 1);
+        assert_eq!(
+            check_all(desk.ctx(), &mut stub, &|| None).expect("check"),
+            1
+        );
         assert_eq!(stub.looked.concat().len(), 4, "each once, for its sense");
         // "letrero" and "indicio" are one meaning; "bicho" and "error" are not.
         assert_eq!(sense(&first, "sign"), sense(&second, "sign"));
@@ -622,7 +701,10 @@ mod tests {
         }
         // Once: a word is asked which sense it is one time.
         let mut stub = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut stub).expect("check"), 0);
+        assert_eq!(
+            check_all(desk.ctx(), &mut stub, &|| None).expect("check"),
+            0
+        );
         assert_eq!(stub.looked, Vec::<Vec<String>>::new());
     }
 
@@ -639,7 +721,10 @@ mod tests {
         }];
         let chapter = desk.chapter("b", &list);
         let mut stub = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut stub).expect("check"), 1);
+        assert_eq!(
+            check_all(desk.ctx(), &mut stub, &|| None).expect("check"),
+            1
+        );
         let conn = desk.db.lock().expect("db");
         let id = words::id_by_key(&conn, &chapter, "kicked")
             .expect("id")
@@ -675,7 +760,10 @@ mod tests {
             )
             .expect("sentence");
         let mut stub = Stub::default();
-        assert_eq!(check_all(desk.ctx(), &mut stub).expect("check"), 1);
+        assert_eq!(
+            check_all(desk.ctx(), &mut stub, &|| None).expect("check"),
+            1
+        );
         let conn = desk.db.lock().expect("db");
         let id = words::id_by_key(&conn, &chapter, "stand a chance")
             .expect("id")
@@ -697,8 +785,111 @@ mod tests {
         desk.chapter("a", &numbered(30));
         desk.chapter("b", &numbered(30));
         let mut stub = Stub::default();
-        assert_eq!(label_all(desk.ctx(), &mut stub).expect("label"), 60);
+        assert_eq!(
+            label_all(desk.ctx(), &mut stub, &|| None).expect("label"),
+            60
+        );
         let sizes: Vec<usize> = stub.asked.iter().map(Vec::len).collect();
         assert_eq!(sizes, [WORDS_PER_CALL, 20]);
+    }
+
+    /// Three chapters, in the order their words wait in: 45 words, 2 and 2.
+    fn shelf(desk: &Desk) -> [String; 3] {
+        let few = |names: [&str; 2]| names.map(|name| word(name, &[&format!("{name}es")], 1));
+        let mut chapters = [
+            desk.chapter("a", &numbered(45)),
+            desk.chapter("b", &few(["birch", "brook"])),
+            desk.chapter("c", &few(["cliff", "creek"])),
+        ];
+        chapters.sort();
+        chapters
+    }
+
+    /// The words of a chapter, as they wait.
+    fn waiting(desk: &Desk, chapter: &str) -> Vec<String> {
+        words::list(&desk.db.lock().expect("db"), chapter)
+            .expect("list")
+            .into_iter()
+            .map(|word| word.lemma)
+            .collect()
+    }
+
+    #[test]
+    fn the_words_of_the_chapter_open_are_looked_at_before_any_other() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let [first, second, last] = shelf(&desk);
+        let mut stub = Stub::default();
+        check_all(desk.ctx(), &mut stub, &|| Some(last.clone())).expect("check");
+        let order: Vec<String> = stub.looked.concat();
+        let expected = [
+            waiting(&desk, &last),
+            waiting(&desk, &first),
+            waiting(&desk, &second),
+        ]
+        .concat();
+        assert_eq!(order, expected);
+        // Nothing is asked twice, and nothing is left.
+        assert_eq!(order.len(), 49);
+        let mut again = Stub::default();
+        check_all(desk.ctx(), &mut again, &|| Some(last.clone())).expect("check");
+        assert_eq!(again.looked, Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn a_chapter_opened_while_a_run_is_under_way_is_looked_at_next() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let [first, second, last] = shelf(&desk);
+        // The chapter open is asked for before each request: the second time,
+        // the learner has moved on to another.
+        let asked = std::cell::Cell::new(0_u32);
+        let open = || {
+            asked.set(asked.get() + 1);
+            Some(if asked.get() == 1 { &first } else { &last }.clone())
+        };
+        let mut stub = Stub::default();
+        check_all(desk.ctx(), &mut stub, &open).expect("check");
+        let big: Vec<String> = [waiting(&desk, &first), waiting(&desk, &second)].concat();
+        let (before, after) = big.split_at(WORDS_PER_CALL);
+        assert_eq!(
+            stub.looked,
+            [
+                before.to_vec(),
+                [waiting(&desk, &last), after.to_vec()].concat()
+            ]
+        );
+    }
+
+    #[test]
+    fn the_words_of_the_chapter_open_are_labelled_before_any_other() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let [first, second, last] = shelf(&desk);
+        let mut stub = Stub::default();
+        label_all(desk.ctx(), &mut stub, &|| Some(second.clone())).expect("label");
+        let expected = [
+            waiting(&desk, &second),
+            waiting(&desk, &first),
+            waiting(&desk, &last),
+        ]
+        .concat();
+        assert_eq!(stub.asked.concat(), expected);
+    }
+
+    #[test]
+    fn a_chapter_nobody_has_or_none_at_all_leaves_the_order_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let chapters = shelf(&desk);
+        let expected: Vec<String> = chapters
+            .iter()
+            .flat_map(|chapter| waiting(&desk, chapter))
+            .collect();
+        let mut stub = Stub::default();
+        label_all(desk.ctx(), &mut stub, &|| Some("gone".into())).expect("label");
+        assert_eq!(stub.asked.concat(), expected);
+        check_all(desk.ctx(), &mut stub, &|| None).expect("check");
+        assert_eq!(stub.looked.concat(), expected);
     }
 }

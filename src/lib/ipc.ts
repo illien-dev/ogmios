@@ -387,7 +387,8 @@ export const discardSentence = (answerId: number): Promise<PracticeStep> =>
  * the ones prepared before words were labelled. How many got one. It runs
  * in the background and asks the model.
  */
-export const labelWords = (): Promise<number> => call("label_words");
+export const labelWords = (chapterId: string): Promise<number> =>
+  call("label_words", { chapterId });
 /**
  * Gives the words of a chapter, or with null the learned words of the
  * recall, the sentences of their book they do not have yet: Claude says
