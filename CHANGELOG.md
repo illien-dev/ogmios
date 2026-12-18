@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.8](https://github.com/illien-dev/ogmios/compare/v0.40.7...v0.40.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* replace the helper when an update installs ([#124](https://github.com/illien-dev/ogmios/issues/124)) ([d7dfdd2](https://github.com/illien-dev/ogmios/commit/d7dfdd22989031bb8363b2cc08e58d46ef0d6622))
+
 ## [0.40.7](https://github.com/illien-dev/ogmios/compare/v0.40.6...v0.40.7) (2026-12-18)
 
 
