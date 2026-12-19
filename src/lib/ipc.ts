@@ -3,7 +3,8 @@
  * `#[tauri::command]` in `src-tauri/src/commands/`; argument names are the
  * camelCase of the Rust parameter names.
  *
- * Outside Tauri (plain `bun run dev`, tests) every call goes to `ipcMock.ts`.
+ * Outside Tauri (plain `bun run dev`, tests) every call goes to `ipcMock.ts`,
+ * fetched on the first of them: the app itself never loads it.
  */
 import type {
   AnalysisProgress,
@@ -83,9 +84,18 @@ import type {
 } from "@shared/structures";
 import type { RecallOptions, RecallPlan } from "@shared/recall";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { mock, mockListen } from "./ipcMock";
+import type * as IpcMock from "./ipcMock";
 
 type Unlisten = () => void;
+type MockBackend = typeof IpcMock;
+
+let mockBackend: MockBackend | undefined;
+
+/** The in-memory backend, kept once fetched so a later call waits for nothing. */
+async function mocked(): Promise<MockBackend> {
+  mockBackend ??= await import("./ipcMock");
+  return mockBackend;
+}
 
 /** Every event the backend emits, by name. */
 interface Events {
@@ -108,7 +118,8 @@ function inTauri(): boolean {
 
 async function call<T>(command: string, args: InvokeArgs = {}): Promise<T> {
   if (!inTauri()) {
-    return mock<T>(command, args);
+    const backend = mockBackend ?? (await mocked());
+    return backend.mock<T>(command, args);
   }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<T>(command, args);
@@ -119,7 +130,8 @@ async function on<K extends keyof Events>(
   handler: (payload: Events[K]) => void,
 ): Promise<Unlisten> {
   if (!inTauri()) {
-    return mockListen(event, handler);
+    const backend = mockBackend ?? (await mocked());
+    return backend.mockListen(event, handler);
   }
   const { listen } = await import("@tauri-apps/api/event");
   return listen<Events[K]>(event, (e) => {
@@ -206,7 +218,8 @@ export const listBooks = (): Promise<Book[]> => call("list_books");
  */
 export async function pickBookFile(label: string): Promise<string | null> {
   if (!inTauri()) {
-    return mock<string | null>("pick_book_file", {});
+    const backend = mockBackend ?? (await mocked());
+    return backend.mock<string | null>("pick_book_file", {});
   }
   const { open } = await import("@tauri-apps/plugin-dialog");
   return open({
