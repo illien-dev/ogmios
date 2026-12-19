@@ -1,20 +1,27 @@
 //! The daily recall: a short run over the learned words that are due today,
-//! of every book and every conversation, each asked once and checked by code
-//! like an answer of practice. A right answer sends the word further away
-//! and a miss brings it back sooner (`memory::recall`).
+//! of every book and every conversation, checked by code like an answer of
+//! practice. A right answer sends the word further away and a miss brings it
+//! back sooner (`memory::recall`).
+//!
+//! A run of one way asks each word once. A run of both ways asks a word of a
+//! book from both sides: every word from one, then each from the other, so
+//! that the second never comes right after the first. The word counts once
+//! (`memory::recall::counts`): it goes up only with both sides right.
 //!
 //! Its answers are events of the word, never answers of a chapter: a miss
 //! here does not reopen the word where it was learned. A run keeps no words
 //! of its own: it asks the most overdue ones as they stand, of the effort
 //! it was started for, in an order drawn for it, until it has asked the
-//! words it was started for or none is due.
-//! No request to the model is made.
+//! words it was started for or none is due; the sides it then owes are read
+//! off its answers. No request to the model is made.
 //!
 //! A word's sentences come from every chapter that has it, and each one is
 //! judged by the sense its own chapter gives the word: a book can mean
 //! something else by it than another. When the chapters do not agree, the
 //! sentence shows from the start, and an answer that is the word's meaning
 //! in another book is no miss.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -34,7 +41,7 @@ use crate::books::sentences::{or_other, Verdict};
 use crate::books::spelling::Spelling;
 use crate::db::practice::pace_sample;
 use crate::db::practice::WordRow;
-use crate::db::recall::{self, RecallWord, RunRow, Source};
+use crate::db::recall::{self, Asked, RecallWord, RunRow, Source};
 use crate::db::sentences::{self, Sentence};
 use crate::db::{practice, profile};
 use crate::domain::{
@@ -43,7 +50,7 @@ use crate::domain::{
     WordHint,
 };
 use crate::error::{Error, Result};
-use crate::memory::recall::{direction, strength};
+use crate::memory::recall::{counts, direction, other, questions, strength};
 use crate::Ctx;
 
 /// Whether a run of these `ways` asks the word. One asked for in a
@@ -56,28 +63,121 @@ fn asks(word: &RecallWord, ways: Ways) -> bool {
     }
 }
 
-/// How many words a run has asked: the turn of the one it is asking. A word
-/// understood only with its sentence was asked too.
-fn turn(conn: &Connection, run: &RunRow) -> Result<usize> {
-    let (right, missed) = recall::answered(conn, &run.id)?;
-    let understood = recall::understood_keys(conn, &run.id)?.len();
-    Ok(usize::try_from(right.saturating_add(missed))
-        .unwrap_or(usize::MAX)
-        .saturating_add(understood))
+/// Whether a run of these `ways` asks the word from both sides: a word of a
+/// book, in a run of both.
+fn both(word: &RecallWord, ways: Ways) -> bool {
+    ways == Ways::Both && matches!(word.source, Source::Book { .. })
 }
 
-/// The words due that the run can still ask: those of its effort, and not
-/// the ones it found understood only with their sentence.
-fn due_in(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<Vec<RecallWord>> {
-    let understood = recall::understood_keys(conn, &run.id)?;
-    Ok(due(conn, run.ways, now)?
+/// What a run has asked so far.
+struct Taken {
+    /// Every answer it kept, oldest first, whether it counts or not.
+    asked: Vec<Asked>,
+    /// The words it found understood only with their sentence.
+    understood: Vec<String>,
+}
+
+impl Taken {
+    fn of(conn: &Connection, run_id: &str) -> Result<Self> {
+        Ok(Self {
+            asked: recall::asked(conn, run_id)?,
+            understood: recall::understood_keys(conn, run_id)?,
+        })
+    }
+
+    /// How many questions the run has asked: the turn of the one it is
+    /// asking. A word understood only with its sentence was asked too.
+    fn turn(&self) -> usize {
+        self.asked.len().saturating_add(self.understood.len())
+    }
+
+    /// How many words the run has taken, from one side or both.
+    fn words(&self) -> usize {
+        let asked = self.asked.iter().map(|each| each.key.as_str());
+        let understood = self.understood.iter().map(String::as_str);
+        asked.chain(understood).collect::<HashSet<_>>().len()
+    }
+
+    /// The answers the run kept of a word, oldest first.
+    fn sides(&self, key: &str) -> Vec<&Asked> {
+        self.asked.iter().filter(|each| each.key == key).collect()
+    }
+}
+
+/// What a run can still ask.
+struct Open {
+    taken: Taken,
+    /// The words due it has not asked: those of its effort, the most
+    /// overdue first.
+    first: Vec<RecallWord>,
+    /// The words it asked from one side and owes the other, with that side,
+    /// by their key. A word missed on its first side is here though it is
+    /// due no more; one understood only with its sentence owes nothing.
+    second: Vec<(RecallWord, Direction)>,
+}
+
+fn open(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<Open> {
+    let taken = Taken::of(conn, &run.id)?;
+    let mut first = Vec::new();
+    let mut second = Vec::new();
+    for word in recall::words(conn)? {
+        if taken.understood.contains(&word.key) {
+            continue;
+        }
+        match taken.sides(&word.key).as_slice() {
+            [] => {
+                let due = word.standing.due_at <= now && asks(&word, run.ways);
+                if due && run.effort.is_none_or(|effort| word.effort == effort) {
+                    first.push(word);
+                }
+            }
+            [one] if both(&word, run.ways) => {
+                let side = other(one.direction);
+                second.push((word, side));
+            }
+            _ => {}
+        }
+    }
+    first.sort_by(|a, b| (a.standing.due_at, &a.key).cmp(&(b.standing.due_at, &b.key)));
+    second.sort_by(|a, b| a.0.key.cmp(&b.0.key));
+    Ok(Open {
+        taken,
+        first,
+        second,
+    })
+}
+
+/// The word a run is asking by this `key`, the side it is asked from, and
+/// how its first side went when this is its second. The word has to be one
+/// the run can ask: due and of its ways, or owed its other side.
+fn asking(
+    conn: &Connection,
+    run: &RunRow,
+    key: &str,
+    now: DateTime<Utc>,
+) -> Result<(RecallWord, Direction, Option<bool>)> {
+    let refused = || Error::Invalid("this word is not being asked".into());
+    if run.finished {
+        return Err(refused());
+    }
+    let Open {
+        taken,
+        first,
+        second,
+    } = open(conn, run, now)?;
+    if let Some((word, side)) = second.into_iter().find(|(word, _)| word.key == key) {
+        let went = taken.sides(key).first().map(|one| one.right);
+        return Ok((word, side, went));
+    }
+    let word = first
         .into_iter()
-        .filter(|word| run.effort.is_none_or(|effort| word.effort == effort))
-        .filter(|word| !understood.contains(&word.key))
-        .collect())
+        .find(|word| word.key == key)
+        .ok_or_else(refused)?;
+    let side = way(conn, &word, (run.ways, taken.turn()))?;
+    Ok((word, side, None))
 }
 
-/// Which way a run asks the word on this `turn` of it
+/// Which way a run first asks the word on this `turn` of it
 /// (`memory::recall::direction`).
 fn way(conn: &Connection, word: &RecallWord, (ways, turn): (Ways, usize)) -> Result<Direction> {
     Ok(match word.source {
@@ -151,14 +251,29 @@ fn asked(
     })
 }
 
+/// How many of the `words` are of a book, and how many of a conversation.
+fn sources(words: &[RecallWord]) -> (usize, usize) {
+    let book = words
+        .iter()
+        .filter(|word| matches!(word.source, Source::Book { .. }))
+        .count();
+    (book, words.len().saturating_sub(book))
+}
+
 /// What the run shows next: one of the due words, drawn among the most
-/// overdue it still has room for, or its summary when it has asked its
-/// share or none is due. That is its end, and it is stamped.
+/// overdue it still has room for; once it has asked its share or none is
+/// due, the other side of one it owes it to, never the one just answered
+/// while another is owed; and then its summary. That is its end, and it is
+/// stamped.
 fn step(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<RecallStep> {
     let (right, missed) = recall::answered(conn, &run.id)?;
-    let turn = turn(conn, run)?;
+    let Open {
+        taken,
+        first,
+        second,
+    } = open(conn, run, now)?;
+    let turn = taken.turn();
     let answered = u32::try_from(turn).unwrap_or(u32::MAX);
-    let due = due_in(conn, run, now)?;
     let room = if run.finished {
         0
     } else {
@@ -166,24 +281,45 @@ fn step(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<RecallSte
             .map_or(usize::MAX, |size| {
                 usize::try_from(size).unwrap_or(usize::MAX)
             })
-            .saturating_sub(turn)
-            .min(due.len())
+            .saturating_sub(taken.words())
+            .min(first.len())
     };
-    let drawn = pick(seed(&run.id), turn, room).and_then(|at| due.get(at));
-    let Some(word) = drawn else {
-        recall::finish(conn, &run.id, now)?;
-        return Ok(RecallStep::Summary {
-            summary: RecallSummary {
-                right,
-                missed,
-                left: u32::try_from(due.len()).unwrap_or(u32::MAX),
-            },
-            progress: pass_progress(answered, 0),
+    if let Some(word) = pick(seed(&run.id), turn, room).and_then(|at| first.get(at)) {
+        let (book, chat) = sources(first.get(..room).unwrap_or_default());
+        let left = questions(book, chat, run.ways).saturating_add(second.len());
+        return Ok(RecallStep::Item {
+            item: asked(conn, word, way(conn, word, (run.ways, turn))?, &run.id)?,
+            progress: pass_progress(answered, left),
         });
-    };
-    Ok(RecallStep::Item {
-        item: asked(conn, word, way(conn, word, (run.ways, turn))?, &run.id)?,
-        progress: pass_progress(answered, room),
+    }
+    if !run.finished {
+        let last = taken.asked.last().map(|each| each.key.as_str());
+        let apart: Vec<&(RecallWord, Direction)> = second
+            .iter()
+            .filter(|(word, _)| Some(word.key.as_str()) != last)
+            .collect();
+        let among = if apart.is_empty() {
+            second.iter().collect()
+        } else {
+            apart
+        };
+        if let Some((word, side)) =
+            pick(seed(&run.id), turn, among.len()).and_then(|at| among.get(at))
+        {
+            return Ok(RecallStep::Item {
+                item: asked(conn, word, *side, &run.id)?,
+                progress: pass_progress(answered, second.len()),
+            });
+        }
+    }
+    recall::finish(conn, &run.id, now)?;
+    Ok(RecallStep::Summary {
+        summary: RecallSummary {
+            right,
+            missed,
+            left: u32::try_from(first.len()).unwrap_or(u32::MAX),
+        },
+        progress: pass_progress(answered, 0),
     })
 }
 
@@ -214,41 +350,51 @@ const EFFORTS: [WordEffort; 3] = [WordEffort::Hard, WordEffort::Mid, WordEffort:
 /// What a run in these `ways` can be started with by `now`: the words due
 /// of each effort with the sizes on offer, as the chapters offer theirs,
 /// and every word due at once. Each with about how long it takes at the
-/// learner's pace, one answer a word.
+/// learner's pace, an answer for every question it asks
+/// (`memory::recall::questions`).
 pub fn options(ctx: Ctx<'_>, ways: Ways, now: DateTime<Utc>) -> Result<RecallOptions> {
     let conn = ctx.conn()?;
     let due = due(&conn, ways, now)?;
     let (answers, gaps) = pace_sample(&conn)?;
     let pace = pace(answers, &gaps);
-    let size = |words: usize, size: Option<u32>| {
-        let words = u32::try_from(words).unwrap_or(u32::MAX);
-        let words = size.map_or(words, |size| size.min(words));
+    // The most overdue first: a size asks the first of them.
+    let size = |words: &[RecallWord], size: Option<u32>| {
+        let most = size.map_or(usize::MAX, |size| {
+            usize::try_from(size).unwrap_or(usize::MAX)
+        });
+        let asked = words.get(..most).unwrap_or(words);
+        let (book, chat) = sources(asked);
+        let answers = u32::try_from(questions(book, chat, ways)).unwrap_or(u32::MAX);
         SessionSize {
             size,
-            words,
-            minutes: review_minutes(words, pace),
+            words: u32::try_from(asked.len()).unwrap_or(u32::MAX),
+            minutes: review_minutes(answers, pace),
         }
     };
     let efforts = EFFORTS
         .into_iter()
         .map(|effort| {
-            let count = due.iter().filter(|word| word.effort == effort).count();
-            let words = u32::try_from(count).unwrap_or(u32::MAX);
+            let of: Vec<RecallWord> = due
+                .iter()
+                .filter(|word| word.effort == effort)
+                .cloned()
+                .collect();
+            let words = u32::try_from(of.len()).unwrap_or(u32::MAX);
             EffortDue {
                 effort,
                 due: words,
                 sizes: SIZES
                     .iter()
                     .filter(|each| words > **each)
-                    .map(|each| size(count, Some(*each)))
-                    .chain([size(count, None)])
+                    .map(|each| size(&of, Some(*each)))
+                    .chain([size(&of, None)])
                     .collect(),
             }
         })
         .collect();
     Ok(RecallOptions {
         efforts,
-        all: size(due.len(), None),
+        all: size(&due, None),
     })
 }
 
@@ -352,8 +498,8 @@ fn clue_of(
 }
 
 /// Checks one answer of a run, keeps it, and says what comes next. The word
-/// has to be one the run can ask: due, and asked in its ways. An empty
-/// answer is "I don't know": a miss like any other.
+/// has to be one the run can ask ([`asking`]). An empty answer is "I don't
+/// know": a miss like any other.
 #[cfg(test)]
 pub fn answer(
     ctx: Ctx<'_>,
@@ -381,12 +527,7 @@ pub fn answer_shown(
     let spelling = profile::spelling(&conn)?;
     let tx = conn.transaction()?;
     let run = recall::run(&tx, run_id)?;
-    let word = due_in(&tx, &run, now)?
-        .into_iter()
-        .find(|word| word.key == key)
-        .filter(|_| !run.finished)
-        .ok_or_else(|| Error::Invalid("this word is not being asked".into()))?;
-    let direction = way(&tx, &word, (run.ways, turn(&tx, &run)?))?;
+    let (word, direction, first) = asking(&tx, &run, key, now)?;
     let sentence = shown_sentence(&tx, key, shown)?;
     let judged = check(
         &tx,
@@ -438,11 +579,13 @@ pub fn answer_shown(
         });
     }
     let correct = judged.is_right();
+    // A word asked from both sides counts once, by one of its two answers.
+    let moves = !both(&word, run.ways) || counts(first, correct);
     let answer_id = recall::record(
         &tx,
         &run.id,
         (key, direction),
-        (answer.trim(), correct, true),
+        (answer.trim(), correct, moves),
         (sentence.as_ref().map(|each| each.id.as_str()), now),
     )?;
     let step = step(&tx, &run, now)?;
@@ -492,17 +635,12 @@ pub fn hint(
 ) -> Result<WordHint> {
     let conn = ctx.conn()?;
     let run = recall::run(&conn, run_id)?;
-    let word = due_in(&conn, &run, now)?
-        .into_iter()
-        .find(|word| word.key == key)
-        .filter(|_| !run.finished)
-        .ok_or_else(|| Error::Invalid("this word is not being asked".into()))?;
+    let (word, direction, _) = asking(&conn, &run, key, now)?;
     let shown = Shown {
         sentence_id,
         ..Shown::default()
     };
     let sentence = shown_sentence(&conn, key, shown)?;
-    let direction = way(&conn, &word, (run.ways, turn(&conn, &run)?))?;
     let (answer, context) = clue_of(&conn, &word, sentence.as_ref(), direction)?;
     Ok(climb(&answer, context, asked))
 }
@@ -741,7 +879,7 @@ mod tests {
 
         assert_eq!(due_now(&desk, days(1)), 3);
         let (keys, summary) = play(&desk, Ways::Both, days(1));
-        assert_eq!(keys.len(), 3);
+        assert_eq!(keys.len(), 6, "each from both sides");
         assert_eq!((summary.right, summary.missed), (3, 0));
     }
 
@@ -750,15 +888,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 2);
-        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        let run = start(desk.ctx(), Ways::Recognition, days(1)).expect("start");
         assert_eq!(bar(&run.step), (0, 2));
-        // Never asked: the first of the run from English, the next to it.
         assert_eq!(shown(&run.step).direction, Direction::Recognition);
         let hit = shown(&run.step).word_id.clone();
         let first = reply(&desk, &run, &run.step, true, days(1));
         assert_eq!(first.accepted, [translation(&hit)]);
         assert_eq!(bar(&first.step), (1, 2));
-        assert_eq!(shown(&first.step).direction, Direction::Production);
+        assert_eq!(shown(&first.step).direction, Direction::Recognition);
         let last = reply(&desk, &run, &first.step, false, days(1));
         assert_eq!(
             last.step,
@@ -821,9 +958,10 @@ mod tests {
         }
     }
 
+    /// A run of one way: what is asked here is which words, and how many.
     fn plan(effort: Option<WordEffort>, size: Option<u32>) -> RecallPlan {
         RecallPlan {
-            ways: Ways::Both,
+            ways: Ways::Recognition,
             effort,
             size,
         }
@@ -909,7 +1047,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 14);
-        let (first, summary) = play(&desk, Ways::Both, days(1));
+        let (first, summary) = play(&desk, Ways::Recognition, days(1));
         assert_eq!(first.len(), SIZE);
         assert_eq!(
             summary,
@@ -926,15 +1064,18 @@ mod tests {
         assert_ne!(first, once, "not in the order of the list");
 
         // The next run takes the four left, and a third has nothing.
-        let (rest, summary) = play(&desk, Ways::Both, days(1));
+        let (rest, summary) = play(&desk, Ways::Recognition, days(1));
         assert_eq!(rest.len(), 4);
         assert_eq!(summary.left, 0);
         assert!(rest.iter().all(|key| !first.contains(key)));
-        assert_eq!(play(&desk, Ways::Both, days(1)).0, Vec::<String>::new());
+        assert_eq!(
+            play(&desk, Ways::Recognition, days(1)).0,
+            Vec::<String>::new()
+        );
     }
 
     #[test]
-    fn a_run_of_both_ways_asks_a_word_from_the_other_side_the_next_time() {
+    fn a_run_of_both_ways_starts_a_word_from_the_other_side_the_next_time() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 1);
@@ -988,7 +1129,7 @@ mod tests {
                 .expect("word");
             words::set_known(&conn, &id, true, t0()).expect("known");
         }
-        assert_eq!(play(&desk, Ways::Both, days(1)).0, ["w01"]);
+        assert_eq!(play(&desk, Ways::Both, days(1)).0, ["w01", "w01"]);
     }
 
     #[test]
@@ -996,7 +1137,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 1);
-        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        let run = start(desk.ctx(), Ways::Recognition, days(1)).expect("start");
         let refused = answer(desk.ctx(), &run.id, "w99", "x", days(1));
         assert!(matches!(refused, Err(Error::Invalid(_))));
         reply(&desk, &run, &run.step, true, days(1));
@@ -1044,5 +1185,262 @@ mod tests {
             answer(desk.ctx(), &run.id, "wind down", "Wind down", days(1)).expect("answer");
         assert!(result.correct);
         assert_eq!(result.accepted, ["to wind down"]);
+        // Once: it has no other side to be asked from.
+        assert!(matches!(result.step, RecallStep::Summary { .. }));
+    }
+
+    /// A run answered to its summary, the answer of each turn right or not
+    /// as `hit` says; the word and the side of every question, in order.
+    fn sides(
+        desk: &Desk,
+        run: &Recall,
+        now: DateTime<Utc>,
+        hit: impl Fn(usize) -> bool,
+    ) -> (Vec<(String, Direction)>, RecallSummary) {
+        let mut step = run.step.clone();
+        let mut asked = Vec::new();
+        loop {
+            if let RecallStep::Summary { summary, .. } = step {
+                return (asked, summary);
+            }
+            let turn = asked.len();
+            let item = shown(&step);
+            asked.push((item.word_id.clone(), item.direction));
+            step = reply(desk, run, &step, hit(turn), now).step;
+        }
+    }
+
+    #[test]
+    fn a_run_of_both_ways_asks_every_word_from_both_sides() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 3);
+        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        assert_eq!(bar(&run.step), (0, 6));
+        let (asked, summary) = sides(&desk, &run, days(1), |_| true);
+        assert_eq!(asked.len(), 6, "{asked:?}");
+
+        let (first, second) = asked.split_at(3);
+        let mut once: Vec<&String> = first.iter().map(|(key, _)| key).collect();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), 3, "every word before any comes again");
+        // Never asked: by the turn, so the run starts from both sides.
+        let began: Vec<Direction> = first.iter().map(|(_, side)| *side).collect();
+        let (there, back) = (Direction::Recognition, Direction::Production);
+        assert_eq!(began, [there, back, there]);
+        for (key, side) in first {
+            let again: Vec<Direction> = second
+                .iter()
+                .filter(|(other, _)| other == key)
+                .map(|(_, side)| *side)
+                .collect();
+            assert_eq!(again, [crate::memory::recall::other(*side)], "{key}");
+        }
+
+        // A word counts once: three words, each a step up.
+        assert_eq!(
+            summary,
+            RecallSummary {
+                right: 3,
+                missed: 0,
+                left: 0
+            }
+        );
+        let after = state(desk.ctx(), days(2)).expect("state");
+        assert_eq!((after.due, after.settling), (0, 3));
+        assert_eq!(due_now(&desk, days(1 + DAYS[1])), 3, "one step, not two");
+    }
+
+    #[test]
+    fn the_second_side_never_follows_its_first() {
+        // The order is drawn from the run's id: many runs, so that none
+        // gets away with it by luck.
+        for _ in 0..12 {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let desk = Desk::new(&dir);
+            learned(&desk, "b", 2);
+            let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+            let (asked, _) = sides(&desk, &run, days(1), |_| true);
+            let keys: Vec<&str> = asked.iter().map(|(key, _)| key.as_str()).collect();
+            assert_eq!(keys.len(), 4);
+            assert_ne!(keys[0], keys[1], "{keys:?}");
+            assert_ne!(keys[1], keys[2], "{keys:?}");
+            assert_ne!(keys[2], keys[3], "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_word_goes_up_only_with_both_sides_right() {
+        for (first, second) in [(true, true), (true, false), (false, true), (false, false)] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let desk = Desk::new(&dir);
+            learned(&desk, "b", 1);
+            let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+            let (asked, summary) = sides(&desk, &run, days(1), |turn| [first, second][turn]);
+            assert_eq!(asked.len(), 2, "the other side is asked whatever the first");
+
+            let up = first && second;
+            let case = format!("{first} then {second}");
+            assert_eq!(
+                (summary.right, summary.missed),
+                (u32::from(up), u32::from(!up)),
+                "{case}"
+            );
+            let after = state(desk.ctx(), days(2)).expect("state");
+            assert_eq!(
+                (after.due, after.fresh, after.settling),
+                (u32::from(!up), u32::from(!up), u32::from(up)),
+                "{case}"
+            );
+            // Missed on both sides, it is still one miss.
+            let effort = recall::words(&desk.ctx().conn().expect("conn")).expect("words")[0].effort;
+            let cost = if up {
+                WordEffort::Easy
+            } else {
+                WordEffort::Mid
+            };
+            assert_eq!(effort, cost, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_word_missed_on_its_first_side_is_still_asked_from_the_other() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 1);
+        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        let missed = reply(&desk, &run, &run.step, false, days(1));
+        // Due tomorrow now, and asked for its English all the same.
+        assert_eq!(due_now(&desk, days(1)), 0);
+        let item = shown(&missed.step);
+        assert_eq!(
+            (item.word_id.as_str(), item.direction),
+            ("w00", Direction::Production)
+        );
+        assert_eq!(bar(&missed.step), (1, 2));
+        let clue = hint(desk.ctx(), &run.id, "w00", (None, 1), days(1)).expect("hint");
+        assert_eq!(clue.mask.expect("mask").chars().count(), "w00".len());
+        let last = reply(&desk, &run, &missed.step, true, days(1));
+        assert_eq!(last.accepted, ["w00"]);
+        assert_eq!(
+            last.step,
+            RecallStep::Summary {
+                summary: RecallSummary {
+                    right: 0,
+                    missed: 1,
+                    left: 0
+                },
+                progress: SittingProgress { value: 2, total: 2 },
+            }
+        );
+        // The run is over: no side of it is asked any more.
+        let over = answer(desk.ctx(), &run.id, "w00", "w00", days(1));
+        assert!(matches!(over, Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn a_run_left_after_one_side_leaves_the_word_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 1);
+        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        assert_eq!(shown(&run.step).direction, Direction::Recognition);
+        let half = reply(&desk, &run, &run.step, true, days(1));
+        assert_eq!(shown(&half.step).direction, Direction::Production);
+
+        // Left here: one side right is not the word.
+        assert_eq!(
+            state(desk.ctx(), days(1)).expect("state"),
+            RecallState {
+                due: 1,
+                fresh: 1,
+                settling: 0,
+                firm: 0
+            }
+        );
+        // The next run asks it whole, from the other side first.
+        let next = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        assert_eq!(bar(&next.step), (0, 2));
+        assert_eq!(shown(&next.step).direction, Direction::Production);
+    }
+
+    #[test]
+    fn a_second_side_taken_back_is_asked_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 1);
+        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        let half = reply(&desk, &run, &run.step, true, days(1));
+        let whole = reply(&desk, &run, &half.step, false, days(1));
+        assert!(matches!(whole.step, RecallStep::Summary { .. }));
+
+        let ctx = desk.ctx();
+        let conn = ctx.conn().expect("conn");
+        recall::void(&conn, &run.id, whole.answer_id).expect("void");
+        let again = step(&conn, &recall::run(&conn, &run.id).expect("run"), days(1)).expect("step");
+        let item = shown(&again);
+        assert_eq!(
+            (item.word_id.as_str(), item.direction),
+            ("w00", Direction::Production)
+        );
+        assert_eq!(bar(&again), (1, 2));
+        // And the miss with it: the word is as it was.
+        assert_eq!(
+            recall::words(&conn).expect("words")[0].effort,
+            WordEffort::Easy
+        );
+    }
+
+    #[test]
+    fn a_run_of_one_way_asks_each_word_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 3);
+        let run = start(desk.ctx(), Ways::Production, days(1)).expect("start");
+        assert_eq!(bar(&run.step), (0, 3));
+        let (asked, summary) = sides(&desk, &run, days(1), |_| true);
+        assert_eq!(asked.len(), 3);
+        assert!(asked.iter().all(|(_, side)| *side == Direction::Production));
+        assert_eq!((summary.right, summary.missed), (3, 0));
+    }
+
+    #[test]
+    fn a_word_known_between_the_passes_owes_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let chapter = learned(&desk, "b", 2);
+        let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
+        let one = reply(&desk, &run, &run.step, true, days(1));
+        let last = shown(&one.step).word_id.clone();
+        let two = reply(&desk, &run, &one.step, true, days(1));
+        // The second pass starts with the other word: this one is marked.
+        assert_ne!(shown(&two.step).word_id, last);
+        {
+            let conn = desk.db.lock().expect("db");
+            let id = words::id_by_key(&conn, &chapter, &last)
+                .expect("id")
+                .expect("word");
+            words::set_known(&conn, &id, true, t0()).expect("known");
+        }
+        let three = reply(&desk, &run, &two.step, true, days(1));
+        assert!(matches!(three.step, RecallStep::Summary { .. }));
+    }
+
+    #[test]
+    fn a_run_of_both_ways_takes_the_time_of_two_answers_a_word() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 7);
+        // At the pace of someone new, eight seconds an answer.
+        let both = options(desk.ctx(), Ways::Both, days(1)).expect("options");
+        assert_eq!((both.all.words, both.all.minutes), (7, 2));
+        let easy = both.efforts.last().expect("easy");
+        assert_eq!((easy.sizes[0].words, easy.sizes[0].minutes), (7, 2));
+        let one = options(desk.ctx(), Ways::Recognition, days(1)).expect("options");
+        assert_eq!((one.all.words, one.all.minutes), (7, 1));
+        // The book's panel starts a run of both ways.
+        let book = crate::commands::board::book_reviews(desk.ctx(), "b", days(1)).expect("book");
+        assert_eq!((book.due, book.minutes), (7, 2));
     }
 }

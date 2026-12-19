@@ -512,7 +512,10 @@ mod tests {
             .collect();
         assert_eq!(
             sides,
-            [("peep".to_owned(), there, true), ("peep".to_owned(), back, false)]
+            [
+                ("peep".to_owned(), there, true),
+                ("peep".to_owned(), back, false)
+            ]
         );
         assert_eq!(began(&conn, "peep").expect("began"), Some(there));
         assert_eq!(began(&conn, "bank").expect("began"), None);
@@ -534,7 +537,14 @@ mod tests {
         let now = Utc::now();
         let (there, back) = (Direction::Recognition, Direction::Production);
         let old = start(&conn, plan, now).expect("run");
-        record(&conn, &old, ("peep", there), ("a", true, false), (None, now)).expect("side");
+        record(
+            &conn,
+            &old,
+            ("peep", there),
+            ("a", true, false),
+            (None, now),
+        )
+        .expect("side");
         record(&conn, &old, ("peep", back), ("b", true, true), (None, now)).expect("side");
         assert_eq!(began(&conn, "peep").expect("began"), Some(there));
 
