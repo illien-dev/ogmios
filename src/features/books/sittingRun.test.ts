@@ -53,6 +53,8 @@ function miss(answerId: number, step: PracticeStep): AnswerResult {
     otherKind: null,
     helped: false,
     exact: null,
+    exactBase: false,
+    askedForm: null,
     sentence: null,
     ladder: null,
     understood: null,

@@ -233,6 +233,7 @@ export function answerPenaltyIn(
     restarted: !correct,
     finished,
     step: next(),
+    askedForm: null,
     ladder: null,
     understood: null,
   };

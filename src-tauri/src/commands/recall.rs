@@ -306,6 +306,8 @@ fn check(
                 verdict: or_other(verdict, answer, &rivals, spelling),
                 accepted: vec![word.english.clone()],
                 exact: None,
+                exact_base: false,
+                asked_form: None,
                 kind: None,
             })
         }
@@ -434,6 +436,7 @@ pub fn answer_shown(
         return Ok(RecallAnswer {
             another: told,
             other_kind: judged.kind,
+            asked_form: judged.asked_form,
             ..unanswered(step(&tx, &run, now)?)
         });
     }
@@ -457,6 +460,8 @@ pub fn answer_shown(
         other_kind: None,
         helped: correct && shown.helped(),
         exact: judged.exact.as_deref().map(small),
+        exact_base: judged.exact_base,
+        asked_form: None,
         sentence: sentence.as_ref().map(whole),
         ladder: None,
         understood: None,
@@ -475,6 +480,8 @@ fn unanswered(step: RecallStep) -> RecallAnswer {
         other_kind: None,
         helped: false,
         exact: None,
+        exact_base: false,
+        asked_form: None,
         sentence: None,
         ladder: None,
         understood: None,

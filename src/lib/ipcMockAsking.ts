@@ -68,6 +68,8 @@ export const PLAIN = {
   otherKind: null,
   helped: false,
   exact: null,
+  exactBase: false,
+  askedForm: null,
   sentence: null,
   ladder: null,
   understood: null,

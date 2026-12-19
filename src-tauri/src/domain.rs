@@ -917,6 +917,7 @@ pub struct PenaltyAnswer {
     pub finished: bool,
     pub step: PracticeStep,
     /// As in `AnswerResult`.
+    pub asked_form: Option<VerbForm>,
     pub ladder: Option<Ladder>,
     pub understood: Option<SenseTip>,
 }
@@ -996,6 +997,12 @@ pub struct AnswerResult {
     /// The translation in the form the sentence has the word in, when the
     /// answer was right in its base form: it is pointed out.
     pub exact: Option<String>,
+    /// `exact` is the infinitive of a verb asked for in another form: how
+    /// its sentence has it, never what was asked for, and it is said so.
+    pub exact_base: bool,
+    /// No answer yet, English → native: the answer was the word in another
+    /// form than this one, the form its translation is asked for in.
+    pub asked_form: Option<VerbForm>,
     /// The sentence the word was asked with, when it was asked with one.
     pub sentence: Option<ShownSentence>,
     /// No answer yet: the next step of a word written alike to another one.
@@ -1281,6 +1288,8 @@ pub struct RecallAnswer {
     pub other_kind: Option<KindReminder>,
     pub helped: bool,
     pub exact: Option<String>,
+    pub exact_base: bool,
+    pub asked_form: Option<VerbForm>,
     pub sentence: Option<ShownSentence>,
     /// As in `AnswerResult`.
     pub ladder: Option<Ladder>,

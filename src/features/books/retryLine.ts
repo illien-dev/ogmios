@@ -2,12 +2,13 @@ import type { TFunction } from "i18next";
 import type { KindReminder, VerbForm } from "@shared/domain";
 
 /**
- * What says why an answer is none yet: another word for what was shown, the
- * the word in a form its sentence does not have, or, asked on its own, in a form
- * that is not the one asked for: for the English word, the form its
- * translation was shown in; for a translation, the form of a verb the book
- * has in another form than its base form ("juró" for "swore"), and the base
- * form of any other.
+ * What says why an answer is none yet when its verdict names no form
+ * (`formKey`): another word for what was shown, the English word in a form
+ * the blank of its sentence does not take, or in a form that is not the one
+ * asked for: for the English word, the form its translation was shown in;
+ * for a translation, the form of a verb the book has in another form than
+ * its base form ("juró" for "swore"), and the base form of any other.
+ * English → native the sentence asks nothing: only the word shown does.
  */
 export function retryKey(
   other: boolean,
@@ -22,7 +23,7 @@ export function retryKey(
   if (other) {
     return "books.sitting.otherWord";
   }
-  if (inSentence) {
+  if (inSentence && toEnglish) {
     return "books.sitting.wrongForm";
   }
   const inflected = verbForm !== null && verbForm !== "base";
