@@ -13,7 +13,7 @@
     "format:check": "prettier --check --cache --cache-strategy content .",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix --fix-suggestions",
-    "dupes": "similarity-ts src sidecar shared scripts -t 0.87 -m 6 --no-types --filter-function-body",
+    "dupes": "similarity-ts src sidecar shared scripts -t 0.87 -m 6 --no-types",
     "test": "bun test",
     "test:watch": "bun test --watch",
     "sidecar:dev": "bun sidecar/main.ts",
