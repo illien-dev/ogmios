@@ -19,3 +19,6 @@ src-tauri/binaries
 
 # kothar brand drafts
 .kothar/
+
+# Books for trying the app by hand: never part of the repository
+*.epub
