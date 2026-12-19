@@ -398,15 +398,23 @@ como "ya la sé". Las que usó el compañero no entran: no tienen traducción co
 
 - **Calendario (código, sin modelo):** cada palabra está en un escalón. Vuelve a los
   1 → 3 → 7 → 21 → 60 días del último repaso. Un acierto la sube un escalón, un fallo la baja uno.
+  Cuenta una vez por ronda, también cuando se pregunta por los dos lados.
 - **Una ronda:** antes de empezar se elige qué repasar. Primero, por esfuerzo: Rebeldes (3 fallos
   o más entre práctica y repaso, las mismas que se resisten), Ganadas a pulso (1 o 2) o A la
   primera (ninguno); los fallos nunca se borran, así que cuentan la historia de la palabra.
   Después, cuántas: 10, 20 o 40 como en el capítulo, o todas las de esa categoría, cada tamaño
   con su duración al ritmo del usuario. Por defecto, la categoría más difícil con palabras y el
   tamaño menor. "Repasar todo lo pendiente" junta las tres después de avisar cuántas palabras y
-  minutos son. Dentro de la ronda van las más atrasadas, cada una una vez y en orden aleatorio.
-  Se elige inglés → idioma nativo, al revés, o ambos (alterna según el escalón). Las pedidas en
-  una charla solo se preguntan hacia el inglés. Hoy las cuenta en su cola, partidas por esfuerzo.
+  minutos son. Dentro de la ronda van las más atrasadas, en orden aleatorio. Se elige inglés →
+  idioma nativo, al revés, o ambos. En un solo sentido, cada palabra sale una vez.
+- **Ambos:** cada palabra de un libro se pregunta por los dos lados en la misma ronda: primero
+  todas por uno, después cada una por el otro, nunca la que se acaba de contestar mientras quede
+  otra. Empieza por el lado contrario al de la ronda anterior. Sube un escalón solo con los dos
+  lados acertados; un fallo en cualquiera la baja uno y suma un solo fallo. Tras
+  fallar el primer lado, el segundo se pregunta igual y no cuenta. Salir con un solo lado
+  acertado la deja pendiente, como estaba. 10 palabras son hasta 20 preguntas: la barra y los
+  minutos cuentan preguntas; el resumen, palabras. Las pedidas en una charla solo se preguntan
+  hacia el inglés, una vez. Hoy las cuenta en su cola, partidas por esfuerzo.
 - **Un fallo no reabre el capítulo.** Las respuestas del repaso se guardan aparte de las de la
   práctica: el capítulo sigue listo para leer.
 - **Uso en conversación:** el compañero recibe hasta 5 palabras aprendidas, las más cercanas a

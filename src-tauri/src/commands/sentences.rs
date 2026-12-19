@@ -3641,6 +3641,45 @@ pub mod tests {
     }
 
     #[test]
+    fn a_word_understood_on_its_first_side_owes_no_other_side() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let [cat, _, picture] = two_books(&desk, &blurring());
+        furry_is_an_adjective(&desk);
+        stock(&desk, &cat);
+        stock(&desk, &picture);
+        learn_in(&desk, &cat);
+        let later = t0() + TimeDelta::days(1);
+        let run = recall::start(desk.ctx(), Ways::Both, later).expect("start");
+        let RecallStep::Item { item: asked, .. } = run.step.clone() else {
+            panic!("a word is due")
+        };
+        let sentence = sentence_of(&desk, &asked);
+        let (mine, other) = if sentence.chapter_id.as_deref() == Some(cat.as_str()) {
+            ("peludo", "difuso")
+        } else {
+            ("difuso", "peludo")
+        };
+        let say = |text: &str, rung: u8| {
+            let shown = Shown {
+                sentence_id: asked.sentence_id.as_deref(),
+                rung,
+                ..Shown::default()
+            };
+            recall::answer_shown(desk.ctx(), &run.id, "fuzzy", (text, shown), later)
+                .expect("answer")
+        };
+        say(other, 0);
+        say("nope", 1);
+        let understood = say(mine, 2);
+        assert!(understood.understood.is_some());
+        // A run of both ways: it would ask the other side of a word it had
+        // found right. This one it did not, and it comes back whole.
+        assert!(matches!(understood.step, RecallStep::Summary { .. }));
+        assert_eq!(desk.count("SELECT COUNT(*) FROM word_events"), 0);
+    }
+
+    #[test]
     fn a_deleted_book_keeps_only_the_sentence_a_word_was_learned_with_and_those_written() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);

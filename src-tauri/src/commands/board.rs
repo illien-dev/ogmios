@@ -19,6 +19,7 @@ use crate::db::recall::{self, Source};
 use crate::db::{parse_ts, ts};
 use crate::domain::{BookReviews, ChapterStrength, KindCount, LearningPace, Strength, Ways};
 use crate::error::Result;
+use crate::memory::recall::questions;
 use crate::Ctx;
 
 /// The chapters of a book in reading order.
@@ -57,9 +58,9 @@ pub fn chapter_strengths(ctx: Ctx<'_>, book_id: &str) -> Result<Vec<ChapterStren
         .collect())
 }
 
-/// About how many minutes `words` words of the daily review take at `pace`
-/// milliseconds an answer: it asks each once. Rounded to the nearest minute,
-/// and never less than one while there is a word to ask.
+/// About how many minutes `words` questions of the daily review take at
+/// `pace` milliseconds an answer (`memory::recall::questions`). Rounded to
+/// the nearest minute, and never less than one while there is one to ask.
 pub(super) fn review_minutes(words: u32, pace: u64) -> u32 {
     const MINUTE_MS: u64 = 60_000;
     if words == 0 {
@@ -71,7 +72,8 @@ pub(super) fn review_minutes(words: u32, pace: u64) -> u32 {
 }
 
 /// How many of the words the daily review asks today are of this book, and
-/// about how long they take. A word goes by the chapter it was first
+/// about how long they take in a run of both ways, the one its panel
+/// starts: each from both sides. A word goes by the chapter it was first
 /// finished in, as the review has it.
 pub fn book_reviews(ctx: Ctx<'_>, book_id: &str, now: DateTime<Utc>) -> Result<BookReviews> {
     let conn = ctx.conn()?;
@@ -87,10 +89,11 @@ pub fn book_reviews(ctx: Ctx<'_>, book_id: &str, now: DateTime<Utc>) -> Result<B
         .filter(|word| matches!(&word.source, Source::Book { word_id } if ids.contains(word_id)))
         .count();
     let due = u32::try_from(count).unwrap_or(u32::MAX);
+    let asked = u32::try_from(questions(count, 0, Ways::Both)).unwrap_or(u32::MAX);
     let (answers, gaps) = pace_sample(&conn)?;
     Ok(BookReviews {
         due,
-        minutes: review_minutes(due, pace(answers, &gaps)),
+        minutes: review_minutes(asked, pace(answers, &gaps)),
     })
 }
 

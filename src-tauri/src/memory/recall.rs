@@ -131,11 +131,37 @@ pub fn strength(step: u32) -> Strength {
     }
 }
 
-/// Which way a word is asked in a run of these `ways`: the one way of a run
-/// of one, and by turns in a run of both. A word comes from the other side
-/// than it was `last` asked from, right or missed; one never asked goes by
-/// the `turn` of the run it is asked on, so that a run of new words has
-/// both sides in it.
+/// The other side of a word than this one.
+pub fn other(side: Direction) -> Direction {
+    match side {
+        Direction::Recognition => Direction::Production,
+        Direction::Production => Direction::Recognition,
+    }
+}
+
+/// Whether an answer to one side of a word asked from both in a run moves
+/// the word. The word counts once: it goes up only with both sides right,
+/// and down with a miss on either. `first` is how its first side went in the
+/// run, none while this is that side. A first side missed counts at once and
+/// one answered right waits for the other, which then decides; after a first
+/// side missed, the second is only practice.
+pub fn counts(first: Option<bool>, right: bool) -> bool {
+    first.unwrap_or(!right)
+}
+
+/// How many questions a run of these `ways` asks for its words: a word of a
+/// book from both sides in a run of both, and any other once.
+pub fn questions(book: usize, chat: usize, ways: Ways) -> usize {
+    let sides = if ways == Ways::Both { 2 } else { 1 };
+    book.saturating_mul(sides).saturating_add(chat)
+}
+
+/// Which way a word is first asked in a run of these `ways`: the one way of
+/// a run of one, and by turns in a run of both. A word starts from the other
+/// side than it began from the `last` time it was asked, right or missed;
+/// one never asked goes by the `turn` of the run it is asked on, so that a
+/// run of new words starts from both sides. In a run of both it is then
+/// asked from the [`other`] side too.
 pub fn direction(last: Option<Direction>, turn: usize, ways: Ways) -> Direction {
     let from_english = match (ways, last) {
         (Ways::Recognition, _) => true,
@@ -317,6 +343,34 @@ mod tests {
             Direction::Recognition
         );
         assert_eq!(direction(None, 0, Ways::Production), Direction::Production);
+    }
+
+    #[test]
+    fn a_word_asked_from_both_sides_counts_once() {
+        // First side: a miss counts at once, a right answer waits for the other.
+        assert!(counts(None, false));
+        assert!(!counts(None, true));
+        // Second side after a right one: it decides, right or missed.
+        assert!(counts(Some(true), true));
+        assert!(counts(Some(true), false));
+        // Second side after a miss: the word is counted already.
+        assert!(!counts(Some(false), true));
+        assert!(!counts(Some(false), false));
+    }
+
+    #[test]
+    fn the_other_side_of_each_side() {
+        assert_eq!(other(Direction::Recognition), Direction::Production);
+        assert_eq!(other(Direction::Production), Direction::Recognition);
+    }
+
+    #[test]
+    fn a_run_of_both_ways_asks_a_book_word_twice() {
+        assert_eq!(questions(10, 0, Ways::Both), 20);
+        assert_eq!(questions(3, 2, Ways::Both), 8);
+        assert_eq!(questions(3, 2, Ways::Production), 5);
+        assert_eq!(questions(3, 0, Ways::Recognition), 3);
+        assert_eq!(questions(usize::MAX, 1, Ways::Both), usize::MAX);
     }
 
     fn talk(turns: &[(bool, &str)]) -> Vec<(bool, Vec<String>)> {
