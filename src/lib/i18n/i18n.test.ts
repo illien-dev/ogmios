@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { en } from "./en";
 import { es } from "./es";
+import { i18n, setUiLang } from "./i18n";
 
 function leaves(tree: object, prefix = ""): Map<string, string> {
   const found: Map<string, string> = new Map();
@@ -41,5 +42,25 @@ describe("interface strings", () => {
         names: placeholders(text),
       });
     }
+  });
+});
+
+describe("the language of the interface", () => {
+  test("Spanish is there once it has been asked for, and English after it", async () => {
+    await setUiLang("es");
+    expect<string>(i18n.t("app.loading")).toBe(es.app.loading);
+    expect(document.documentElement.lang).toBe("es");
+
+    await setUiLang("en");
+    expect<string>(i18n.t("app.loading")).toBe(en.app.loading);
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  test("a second switch to Spanish waits for nothing", async () => {
+    await setUiLang("es");
+    await setUiLang("en");
+    void setUiLang("es");
+    expect<string>(i18n.t("app.loading")).toBe(es.app.loading);
+    await setUiLang("en");
   });
 });
