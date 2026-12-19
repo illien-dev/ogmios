@@ -32,14 +32,16 @@
 ### Task 1: The rules, without a database
 
 **Files:**
+
 - Modify: `src-tauri/src/memory/recall.rs`
 
 **Interfaces:**
+
 - Produces:
   - `pub fn other(side: Direction) -> Direction`
   - `pub fn counts(first: Option<bool>, right: bool) -> bool` — `first` is whether the word's first side was right in this run; `None` while this is its first side.
   - `pub fn questions(book: usize, chat: usize, ways: Ways) -> usize`
-  - `direction(last, turn, ways)` keeps its signature; `last` now means the side the word *began* its last run from.
+  - `direction(last, turn, ways)` keeps its signature; `last` now means the side the word _began_ its last run from.
 
 - [ ] **Step 1: Failing tests** in the module's `tests`:
 
@@ -81,10 +83,12 @@ fn a_run_of_both_ways_asks_a_book_word_twice() {
 ### Task 2: A row says whether it counts
 
 **Files:**
+
 - Create: `src-tauri/src/db/sides.sql`
 - Modify: `src-tauri/src/db/mod.rs` (append to `MIGRATIONS`, migration test), `src-tauri/src/db/recall.rs`
 
 **Interfaces:**
+
 - Produces:
   - Column `word_events.counts INTEGER NOT NULL DEFAULT 1 CHECK (counts IN (0, 1))`.
   - `pub struct Asked { pub key: String, pub direction: Direction, pub right: bool }`
@@ -133,9 +137,11 @@ fn an_answer_that_does_not_count_is_asked_but_moves_nothing() {
 ### Task 3: The run asks the second side
 
 **Files:**
+
 - Modify: `src-tauri/src/commands/recall.rs`, `src-tauri/src/commands/board.rs`
 
 **Interfaces:**
+
 - Consumes: Task 1 and Task 2.
 - Produces (private to `commands/recall.rs`):
   - `fn both(word: &RecallWord, ways: Ways) -> bool` — a book word in a run of both ways.
@@ -206,10 +212,12 @@ Extend `a_word_asked_for_in_a_conversation_is_asked_towards_english`: a run of b
 ### Task 4: The mock, the spec
 
 **Files:**
+
 - Modify: `src/lib/ipcMockRecall.ts`, `src/features/recall/RecallRun.tsx` (its doc comment), `docs/SPEC.md` §9.4
 - Create: `src/lib/ipcMockRecall.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing from Rust; mirrors Task 3.
 - Produces: the mock's `Run` keeps `first: Map<string, { direction: Direction; right: boolean }>` and `second: Set<string>`; `sized` and `bookDue` take the questions, two a word in both ways.
 

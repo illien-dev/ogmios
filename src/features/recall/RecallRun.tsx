@@ -156,12 +156,12 @@ interface RecallRunProps {
 
 /**
  * A run of the daily recall: the learned words that are due, of any book or
- * conversation, of the effort and as many as its plan says, each asked once
- * with the form practice asks with. A
- * right answer sends the word further away, a miss brings it back tomorrow,
- * and neither touches the chapter it came from. Leaving keeps every answer:
- * the words not asked are still due. A word that keeps slipping shows the
- * learner's own note under its miss.
+ * conversation, of the effort and as many as its plan says, asked with the
+ * form practice asks with: each once in a run of one way, and a word of a
+ * book from both sides in a run of both, where it counts once. A right
+ * answer sends the word further away, a miss brings it back tomorrow, and
+ * neither touches the chapter it came from. Leaving keeps every answer: the
+ * words not asked are still due, and so is one asked from one side alone.
  */
 export function RecallRun({
   plan,
