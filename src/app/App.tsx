@@ -3,24 +3,6 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Profile, Settings } from "@shared/domain";
 import { Notice } from "@/components/ui/Notice";
-import { BookHome } from "@/features/books/BookHome";
-import { BooksScreen } from "@/features/books/BooksScreen";
-import { chapterOn } from "@/features/books/currentChapter";
-import { Conversation } from "@/features/conversation/Conversation";
-import { Practice } from "@/features/drills/Practice";
-import { Home } from "@/features/home/Home";
-import { ListeningScreen } from "@/features/listening/ListeningScreen";
-import { Onboarding } from "@/features/onboarding/Onboarding";
-import { ProgressScreen } from "@/features/progress/ProgressScreen";
-import { RecallChoose } from "@/features/recall/RecallChoose";
-import { RecallRun } from "@/features/recall/RecallRun";
-import { ReportScreen } from "@/features/report/ReportScreen";
-import { SettingsScreen } from "@/features/settings/SettingsScreen";
-import { SpeechProvider } from "@/features/speech/speech";
-import { UpdateProvider } from "@/features/update/update";
-import { Setup } from "@/features/setup/Setup";
-import { StructureRun } from "@/features/structures/StructureRun";
-import { Today } from "@/features/today/Today";
 import { errorMessage } from "@/lib/errors";
 import { setUiLang } from "@/lib/i18n/i18n";
 import { getProfile, getSettings } from "@/lib/ipc";
@@ -29,8 +11,8 @@ import type { Route } from "./routes";
 import { showsNav } from "./routes";
 import { BootStage } from "./BootStage";
 import { Intro, Loading, playsIntro } from "./Intro";
-import { Shell } from "./Shell";
 import { useShelf } from "./useShelf";
+import type * as Opened from "./Workspace";
 
 /** Where the app opens, and where an activity with nowhere to go back ends. */
 const START: Route = { name: "today" };
@@ -38,7 +20,13 @@ const START: Route = { name: "today" };
 type Boot =
   | { state: "loading" }
   | { state: "failed"; message: string }
-  | { state: "ready"; profile: Profile | null; settings: Settings };
+  | {
+      state: "ready";
+      profile: Profile | null;
+      settings: Settings;
+      /** The screens: fetched beside the profile, behind the first frame. */
+      opened: typeof Opened;
+    };
 
 export function App(): ReactNode {
   const { t } = useTranslation();
@@ -57,13 +45,13 @@ export function App(): ReactNode {
 
   useEffect(() => {
     let live = true;
-    Promise.all([getProfile(), getSettings()])
-      .then(([profile, settings]) => {
+    Promise.all([getProfile(), getSettings(), import("./Workspace")])
+      .then(([profile, settings, opened]) => {
         if (profile !== null) {
           setUiLang(profile.uiLang);
         }
         if (live) {
-          setBoot({ state: "ready", profile, settings });
+          setBoot({ state: "ready", profile, settings, opened });
         }
       })
       .catch((error: unknown) => {
@@ -108,6 +96,7 @@ export function App(): ReactNode {
   }
 
   const { profile, settings } = boot;
+  const { Onboarding, Workspace } = boot.opened;
   const setProfile = (next: Profile): void => {
     setUiLang(next.uiLang);
     setBoot({ ...boot, profile: next });
@@ -122,7 +111,7 @@ export function App(): ReactNode {
         <Onboarding
           settings={settings}
           onDone={(done, nextSettings) => {
-            setBoot({ state: "ready", profile: done, settings: nextSettings });
+            setBoot({ ...boot, profile: done, settings: nextSettings });
             setRoute(START);
             setOrigin(START);
           }}
@@ -131,7 +120,6 @@ export function App(): ReactNode {
     );
   }
 
-  const current = chapterOn(books, currentId);
   const navigate = (next: Route): void => {
     if (showsNav(next) && next.name !== "settings") {
       setOrigin(next);
@@ -143,153 +131,24 @@ export function App(): ReactNode {
     setRoute(origin);
   };
 
-  const screen = (() => {
-    switch (route.name) {
-      case "today":
-        return <Today current={current} navigate={navigate} />;
-      case "home":
-        return (
-          <Home
-            settings={settings}
-            onSettingsChange={setSettings}
-            navigate={navigate}
-          />
-        );
-      case "book":
-        return (
-          <BookHome
-            loaded={loaded}
-            books={books}
-            current={current}
-            tab={route.tab ?? "words"}
-            nativeLang={profile.nativeLang}
-            todayDue={due}
-            navigate={navigate}
-            onPick={pick}
-          />
-        );
-      case "setup":
-        return (
-          <Setup profile={profile} preset={route.preset} navigate={navigate} />
-        );
-      case "conversation":
-        return (
-          <Conversation
-            setup={route.setup}
-            sttModel={settings.sttModel}
-            navigate={navigate}
-          />
-        );
-      case "report":
-        return (
-          <ReportScreen
-            sessionId={route.sessionId}
-            initial={route.report}
-            origin={route.origin}
-            navigate={navigate}
-          />
-        );
-      case "practice":
-        return (
-          <Practice
-            patternId={route.patternId}
-            format={route.format}
-            navigate={navigate}
-            onLeave={leave}
-          />
-        );
-      case "books":
-        return (
-          <BooksScreen
-            nativeLang={profile.nativeLang}
-            shelf={books}
-            bookId={route.bookId}
-            chapterId={route.chapterId ?? null}
-            practising={route.practising === true}
-            refresh={route.refresh === true}
-            triage={route.triage === true}
-            translating={route.translating ?? null}
-            navigate={navigate}
-            onPick={pick}
-          />
-        );
-      case "recall":
-        return route.running === null ? (
-          <RecallChoose
-            ways={route.ways ?? "both"}
-            nativeLang={profile.nativeLang}
-            onStart={(plan) => {
-              navigate({ name: "recall", running: plan });
-            }}
-            onLeave={leave}
-          />
-        ) : (
-          <RecallRun
-            plan={route.running}
-            nativeLang={profile.nativeLang}
-            onChoose={() => {
-              navigate({
-                name: "recall",
-                running: null,
-                ways: route.running?.ways,
-              });
-            }}
-            onDone={leave}
-          />
-        );
-      case "structures":
-        return (
-          <StructureRun
-            key={route.running}
-            sittingId={route.running}
-            onLeave={leave}
-            onAgain={(next) => {
-              navigate({ name: "structures", running: next });
-            }}
-          />
-        );
-      case "listening":
-        return (
-          <ListeningScreen
-            running={route.running ?? null}
-            reading={route.reading ?? null}
-            navigate={navigate}
-            onLeave={leave}
-          />
-        );
-      case "progress":
-        return (
-          <ProgressScreen
-            tab={route.tab ?? "words"}
-            nativeLang={profile.nativeLang}
-            navigate={navigate}
-          />
-        );
-      case "settings":
-        return (
-          <SettingsScreen
-            profile={profile}
-            settings={settings}
-            theme={theme}
-            onThemeChange={setTheme}
-            onProfileChange={setProfile}
-            onSettingsChange={setSettings}
-          />
-        );
-      default:
-        return null;
-    }
-  })();
-
   return (
     <BootStage name="app">
-      <SpeechProvider>
-        <UpdateProvider>
-          <Shell route={route} navigate={navigate} onClose={leave} due={due}>
-            {screen}
-          </Shell>
-        </UpdateProvider>
-      </SpeechProvider>
+      <Workspace
+        profile={profile}
+        settings={settings}
+        theme={theme}
+        route={route}
+        due={due}
+        books={books}
+        currentId={currentId}
+        loaded={loaded}
+        navigate={navigate}
+        leave={leave}
+        pick={pick}
+        setTheme={setTheme}
+        setProfile={setProfile}
+        setSettings={setSettings}
+      />
     </BootStage>
   );
 }
