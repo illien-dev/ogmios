@@ -56,9 +56,11 @@ fn practice_misses(conn: &Connection) -> Result<HashMap<String, u32>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Every word's events, oldest first, by its key.
+/// Every word's events, oldest first, by its key: the answers that count
+/// (`memory::recall::counts`), and its uses.
 fn events(conn: &Connection) -> Result<HashMap<String, Vec<Event>>> {
-    let mut stmt = conn.prepare("SELECT key, kind, created_at FROM word_events ORDER BY seq")?;
+    let mut stmt = conn
+        .prepare("SELECT key, kind, created_at FROM word_events WHERE counts = 1 ORDER BY seq")?;
     let rows = stmt
         .query_map([], |row| {
             Ok((
@@ -277,11 +279,12 @@ pub fn finish(conn: &Connection, id: &str, now: DateTime<Utc>) -> Result<()> {
     Ok(())
 }
 
-/// The answers of a run: how many were right, and how many were misses.
+/// The words of a run: how many it found right, and how many missed. A
+/// word asked from both sides is one of them once, by the answer that counts.
 pub fn answered(conn: &Connection, run_id: &str) -> Result<(u32, u32)> {
     Ok(conn.query_row(
         "SELECT COALESCE(SUM(kind = 'right'), 0), COALESCE(SUM(kind = 'miss'), 0)
-         FROM word_events WHERE sitting_id = ?1",
+         FROM word_events WHERE sitting_id = ?1 AND counts = 1",
         [run_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
@@ -310,19 +313,19 @@ pub fn understood_keys(conn: &Connection, run_id: &str) -> Result<Vec<String>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Keeps one answer of a run.
+/// Keeps one answer of a run, and whether it `counts`: moves the word.
 pub fn record(
     conn: &Connection,
     run_id: &str,
     (key, direction): (&str, Direction),
-    (answer, correct): (&str, bool),
+    (answer, correct, counts): (&str, bool, bool),
     (sentence_id, now): (Option<&str>, DateTime<Utc>),
 ) -> Result<i64> {
     let mark = if correct { Mark::Right } else { Mark::Miss };
     conn.execute(
         "INSERT INTO word_events
-           (key, kind, direction, answer, sitting_id, sentence_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+           (key, kind, direction, answer, sitting_id, sentence_id, created_at, counts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             key,
             mark.as_str(),
@@ -330,18 +333,49 @@ pub fn record(
             answer,
             run_id,
             sentence_id,
-            ts(now)
+            ts(now),
+            counts
         ],
     )?;
     Ok(conn.last_insert_rowid())
 }
 
-/// The way a word was last asked in the recall, if it ever was.
-pub fn last_way(conn: &Connection, key: &str) -> Result<Option<Direction>> {
+/// One answer a run has kept: the word, the side it was asked from, and
+/// whether it was right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub key: String,
+    pub direction: Direction,
+    pub right: bool,
+}
+
+/// Every answer a run has kept, oldest first, whether it counts or not.
+pub fn asked(conn: &Connection, run_id: &str) -> Result<Vec<Asked>> {
+    let mut stmt = conn.prepare(
+        "SELECT key, direction, kind = 'right' FROM word_events
+         WHERE sitting_id = ?1 AND direction IS NOT NULL ORDER BY seq",
+    )?;
+    let rows = stmt.query_map([run_id], |row| {
+        Ok(Asked {
+            key: row.get(0)?,
+            direction: row.get(1)?,
+            right: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The side a word began from the last time the recall asked it, if it ever
+/// did: the first one of the last run that asked it.
+pub fn began(conn: &Connection, key: &str) -> Result<Option<Direction>> {
     Ok(conn
         .query_row(
             "SELECT direction FROM word_events
-             WHERE key = ?1 AND direction IS NOT NULL ORDER BY seq DESC LIMIT 1",
+             WHERE key = ?1 AND direction IS NOT NULL
+               AND sitting_id IS (SELECT sitting_id FROM word_events
+                                  WHERE key = ?1 AND direction IS NOT NULL
+                                  ORDER BY seq DESC LIMIT 1)
+             ORDER BY seq LIMIT 1",
             [key],
             |row| row.get(0),
         )
@@ -447,6 +481,67 @@ mod tests {
             )
             .expect("learned");
         assert_eq!(changed, 1);
+    }
+
+    #[test]
+    fn an_answer_that_does_not_count_is_asked_but_moves_nothing() {
+        let conn = open_in_memory().expect("db");
+        let plan = RecallPlan {
+            ways: Ways::Both,
+            effort: None,
+            size: None,
+        };
+        let now = Utc::now();
+        let run = start(&conn, plan, now).expect("run");
+        let (there, back) = (Direction::Recognition, Direction::Production);
+        record(
+            &conn,
+            &run,
+            ("peep", there),
+            ("asomarse", true, false),
+            (None, now),
+        )
+        .expect("first side");
+        record(&conn, &run, ("peep", back), ("x", false, true), (None, now)).expect("second side");
+
+        assert_eq!(answered(&conn, &run).expect("answered"), (0, 1));
+        let sides: Vec<(String, Direction, bool)> = asked(&conn, &run)
+            .expect("asked")
+            .into_iter()
+            .map(|each| (each.key, each.direction, each.right))
+            .collect();
+        assert_eq!(
+            sides,
+            [("peep".to_owned(), there, true), ("peep".to_owned(), back, false)]
+        );
+        assert_eq!(began(&conn, "peep").expect("began"), Some(there));
+        assert_eq!(began(&conn, "bank").expect("began"), None);
+        let marks: Vec<Mark> = events(&conn).expect("events")["peep"]
+            .iter()
+            .map(|event| event.mark)
+            .collect();
+        assert_eq!(marks, [Mark::Miss], "only the answer that counts");
+    }
+
+    #[test]
+    fn a_word_began_from_the_first_side_of_its_last_run() {
+        let conn = open_in_memory().expect("db");
+        let plan = RecallPlan {
+            ways: Ways::Both,
+            effort: None,
+            size: None,
+        };
+        let now = Utc::now();
+        let (there, back) = (Direction::Recognition, Direction::Production);
+        let old = start(&conn, plan, now).expect("run");
+        record(&conn, &old, ("peep", there), ("a", true, false), (None, now)).expect("side");
+        record(&conn, &old, ("peep", back), ("b", true, true), (None, now)).expect("side");
+        assert_eq!(began(&conn, "peep").expect("began"), Some(there));
+
+        let new = start(&conn, plan, now).expect("run");
+        record(&conn, &new, ("peep", back), ("b", true, false), (None, now)).expect("side");
+        record(&conn, &new, ("peep", there), ("a", true, true), (None, now)).expect("side");
+        assert_eq!(began(&conn, "peep").expect("began"), Some(back));
     }
 
     #[test]

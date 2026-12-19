@@ -81,7 +81,7 @@ fn due_in(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<Vec<Rec
 /// (`memory::recall::direction`).
 fn way(conn: &Connection, word: &RecallWord, (ways, turn): (Ways, usize)) -> Result<Direction> {
     Ok(match word.source {
-        Source::Book { .. } => direction(recall::last_way(conn, &word.key)?, turn, ways),
+        Source::Book { .. } => direction(recall::began(conn, &word.key)?, turn, ways),
         Source::Chat { .. } => Direction::Production,
     })
 }
@@ -442,7 +442,7 @@ pub fn answer_shown(
         &tx,
         &run.id,
         (key, direction),
-        (answer.trim(), correct),
+        (answer.trim(), correct, true),
         (sentence.as_ref().map(|each| each.id.as_str()), now),
     )?;
     let step = step(&tx, &run, now)?;

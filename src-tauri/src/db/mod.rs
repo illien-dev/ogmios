@@ -74,6 +74,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("known.sql"),
     include_str!("whole.sql"),
     include_str!("kinds.sql"),
+    include_str!("sides.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection> {
@@ -936,6 +937,37 @@ mod tests {
                 vec!["tendría alguna oportunidad".to_owned()]
             )]
         );
+    }
+
+    #[test]
+    fn migration_forty_eight_keeps_every_answer_of_the_recall_counting() {
+        let conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", "ON").expect("fk");
+        for sql in &MIGRATIONS[..47] {
+            conn.execute_batch(sql).expect("migration");
+        }
+        conn.pragma_update(None, "user_version", 47)
+            .expect("version");
+        conn.execute_batch(
+            "INSERT INTO recall_sittings (id, started_at) VALUES ('r', '2026-01-01');
+             INSERT INTO word_events (key, kind, direction, answer, sitting_id, created_at)
+             VALUES ('peep', 'right', 'recognition', 'asomarse', 'r', '2026-01-02'),
+                    ('bank', 'miss', 'production', 'x', 'r', '2026-01-02');
+             INSERT INTO word_events (key, kind, created_at)
+             VALUES ('peep', 'used', '2026-01-03');",
+        )
+        .expect("rows");
+
+        migrate(&conn).expect("migrate");
+        let counting: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM word_events WHERE counts = 1",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count");
+        assert_eq!(counting, 3, "what was answered before moves the word still");
+        assert_eq!(recall::answered(&conn, "r").expect("answered"), (1, 1));
     }
 
     #[test]
