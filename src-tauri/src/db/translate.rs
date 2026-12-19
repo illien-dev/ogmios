@@ -77,7 +77,7 @@ pub fn attempt(conn: &Connection, id: &str) -> Result<AttemptRow> {
 
 /// Every attempt at a chapter, the latest first.
 pub fn attempts(conn: &Connection, chapter_id: &str) -> Result<Vec<AttemptRow>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{ATTEMPT} WHERE chapter_id = ?1 ORDER BY started_at DESC, rowid DESC"
     ))?;
     let rows = stmt.query_map([chapter_id], attempt_row)?;
@@ -103,7 +103,7 @@ pub fn delete(conn: &Connection, id: &str) -> Result<()> {
 /// What the learner wrote in an attempt: by paragraph, its sentences in
 /// order.
 pub fn written(conn: &Connection, attempt_id: &str) -> Result<BTreeMap<u32, Vec<String>>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT paragraph, text FROM attempt_sentences
          WHERE attempt_id = ?1 ORDER BY paragraph, sentence",
     )?;
@@ -121,7 +121,7 @@ pub fn written(conn: &Connection, attempt_id: &str) -> Result<BTreeMap<u32, Vec<
 /// How many sentences of each paragraph the learner has written into their
 /// own language, in the attempt that got furthest with it.
 pub fn written_there(conn: &Connection, chapter_id: &str) -> Result<BTreeMap<u32, u32>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT paragraph, MAX(sentences) FROM (
            SELECT s.paragraph AS paragraph, COUNT(*) AS sentences
            FROM attempt_sentences s JOIN translation_attempts a ON a.id = s.attempt_id
@@ -156,7 +156,7 @@ pub fn write(
 /// The reviews of an attempt, by paragraph.
 pub fn reviews(conn: &Connection, attempt_id: &str) -> Result<BTreeMap<u32, ParagraphReview>> {
     let mut stmt =
-        conn.prepare("SELECT paragraph, review FROM attempt_reviews WHERE attempt_id = ?1")?;
+        conn.prepare_cached("SELECT paragraph, review FROM attempt_reviews WHERE attempt_id = ?1")?;
     let rows = stmt.query_map([attempt_id], |row| {
         Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -223,7 +223,7 @@ pub fn versions(
     chapter_id: &str,
     native_lang: &str,
 ) -> Result<BTreeMap<u32, Vec<String>>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT paragraph, sentences FROM paragraph_versions
          WHERE chapter_id = ?1 AND native_lang = ?2",
     )?;
@@ -241,7 +241,7 @@ pub fn versions(
 /// The paragraphs of a chapter some attempt has translated back into
 /// English, in part or whole.
 pub fn translated_back(conn: &Connection, chapter_id: &str) -> Result<BTreeSet<u32>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT s.paragraph FROM attempt_sentences s
          JOIN translation_attempts a ON a.id = s.attempt_id
          WHERE a.chapter_id = ?1 AND a.direction = 'toEnglish'",

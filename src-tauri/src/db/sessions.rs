@@ -120,7 +120,7 @@ pub fn get_session(conn: &Connection, id: &str) -> Result<SessionRow> {
 
 /// Every session, newest first.
 pub fn list_sessions(conn: &Connection) -> Result<Vec<SessionRow>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {SESSION_COLUMNS} FROM sessions ORDER BY started_at DESC, rowid DESC"
     ))?;
     let raw = stmt
@@ -241,7 +241,7 @@ pub fn insert_turn(conn: &Connection, turn: &NewTurn<'_>, now: DateTime<Utc>) ->
 
 /// A session's turns in order.
 pub fn list_turns(conn: &Connection, session_id: &str) -> Result<Vec<Turn>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, role, sent_text, said_text, speech_seconds, words
          FROM turns WHERE session_id = ?1 ORDER BY idx",
     )?;
@@ -267,7 +267,7 @@ pub fn recent_openings(
     before: DateTime<Utc>,
     limit: u32,
 ) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT t.sent_text FROM turns t JOIN sessions s ON s.id = t.session_id
          WHERE t.idx = 0 AND s.started_at < ?1
          ORDER BY s.started_at DESC, s.rowid DESC LIMIT ?2",
@@ -298,7 +298,7 @@ pub fn previous_conversation(
 
 /// Audio ids of one session, or of every session.
 pub fn audio_ids(conn: &Connection, session_id: Option<&str>) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT audio_id FROM turns
          WHERE audio_id IS NOT NULL AND (?1 IS NULL OR session_id = ?1)",
     )?;
@@ -344,7 +344,7 @@ pub fn list_vocab(
     conn: &Connection,
     session_id: Option<&str>,
 ) -> Result<Vec<(VocabItem, DateTime<Utc>)>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT asked, english, note, created_at FROM vocab
          WHERE ?1 IS NULL OR session_id = ?1 ORDER BY created_at, rowid",
     )?;
@@ -381,8 +381,8 @@ pub fn insert_best_sentence(
 }
 
 pub fn list_best_sentences(conn: &Connection) -> Result<Vec<(String, DateTime<Utc>)>> {
-    let mut stmt =
-        conn.prepare("SELECT text, created_at FROM best_sentences ORDER BY created_at, rowid")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT text, created_at FROM best_sentences ORDER BY created_at, rowid")?;
     let rows = stmt
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -471,7 +471,7 @@ pub fn unmark_practice(conn: &Connection, day: NaiveDate) -> Result<()> {
 }
 
 pub fn practice_days(conn: &Connection) -> Result<BTreeSet<NaiveDate>> {
-    let mut stmt = conn.prepare("SELECT date FROM practice_days")?;
+    let mut stmt = conn.prepare_cached("SELECT date FROM practice_days")?;
     let days = stmt
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;

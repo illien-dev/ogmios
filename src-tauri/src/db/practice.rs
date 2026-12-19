@@ -233,7 +233,7 @@ impl Looked {
             Some(json) => serde_json::from_str(&json)?,
             None => Vec::new(),
         };
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT in_form_persons FROM word_translations
              WHERE word_id = ?1 AND source = 'extraction' AND in_form IS NOT NULL",
         )?;
@@ -298,7 +298,7 @@ type Said = (String, bool, Option<String>, Option<String>);
 /// form the word is called by is in that form in every chapter that calls
 /// it by that form.
 fn meant(conn: &Connection, id: &str) -> Result<Vec<Said>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT t.text, t.source = 'extraction',
                 CASE WHEN {SAME_FORM} THEN t.in_form END,
                 CASE WHEN {SAME_FORM} THEN t.in_form_also END
@@ -401,7 +401,7 @@ pub fn word(conn: &Connection, id: &str) -> Result<WordRow> {
         .filter(|_| in_form.is_some() && verb_form == Some(VerbForm::Past));
     let translations = accepted.iter().map(|(text, ..)| text.clone()).collect();
     let mut stmt =
-        conn.prepare("SELECT text FROM word_english WHERE word_id = ?1 ORDER BY rowid")?;
+        conn.prepare_cached("SELECT text FROM word_english WHERE word_id = ?1 ORDER BY rowid")?;
     let english = stmt
         .query_map([id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -565,7 +565,7 @@ const IN_REFRESH: &str = "EXISTS (SELECT 1 FROM practice_sittings s
 
 /// A word's answers, oldest first.
 fn answers(conn: &Connection, word_id: &str) -> Result<Vec<Answer>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT a.direction, a.correct, {IN_REFRESH} FROM word_answers a
          WHERE a.word_id = ?1 ORDER BY a.seq"
     ))?;
@@ -600,7 +600,7 @@ fn histories(conn: &Connection, ids: &str, key: &str) -> Result<Vec<SessionWord>
 /// [`histories`], with the answers narrowed further by `only`: SQL that
 /// goes on the condition on `word_answers a`.
 fn histories_of(conn: &Connection, ids: &str, only: &str, key: &str) -> Result<Vec<SessionWord>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT a.word_id, a.direction, a.correct, {IN_REFRESH} FROM word_answers a
          WHERE a.word_id IN ({ids}){only} ORDER BY a.seq"
     ))?;
@@ -620,7 +620,7 @@ fn histories_of(conn: &Connection, ids: &str, only: &str, key: &str) -> Result<V
         let (word_id, answer) = row?;
         given.entry(word_id).or_default().push(answer);
     }
-    let mut stmt = conn.prepare(ids)?;
+    let mut stmt = conn.prepare_cached(ids)?;
     let words = stmt
         .query_map([key], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -681,7 +681,7 @@ pub fn fix_words(conn: &Connection, sitting: &SittingRow, size: Option<u32>) -> 
     let drawn = histories(conn, from, &sitting.chapter_id)?;
     let asked = |word: &&SessionWord| sitting.extra || word.is_asked(sitting.ways);
     let taken = drawn.iter().filter(asked).take(size);
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO practice_session_words (sitting_id, word_id, rank) VALUES (?1, ?2, ?3)",
     )?;
     for (rank, word) in taken.enumerate() {
@@ -724,7 +724,7 @@ pub fn session_words(conn: &Connection, sitting: &SittingRow) -> Result<Vec<Sess
 pub fn session_log(conn: &Connection, sitting_id: &str) -> Result<Vec<Asked>> {
     // An answer understood only with its sentence is asked in its turn, as
     // one not right: the word comes back later (`understood`).
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT word_id, direction, correct FROM (
            SELECT word_id, direction, correct, created_at, seq, 0 AS late FROM word_answers
            WHERE sitting_id = ?1
@@ -762,7 +762,7 @@ pub fn understood(
 /// The chapter's session of practice that was left before it ran out of
 /// words, if there is one.
 pub fn unfinished(conn: &Connection, chapter_id: &str) -> Result<Option<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT s.id FROM practice_sittings s
          WHERE s.chapter_id = ?1 AND s.kind = 'practice' AND s.finished_at IS NULL
            AND EXISTS (SELECT 1 FROM practice_session_words p WHERE p.sitting_id = s.id)
@@ -830,8 +830,9 @@ const PACE_SAMPLE: u32 = 200;
 /// answers of the same sitting among the latest ones.
 pub fn pace_sample(conn: &Connection) -> Result<(usize, Vec<i64>)> {
     let answers: i64 = conn.query_row("SELECT COUNT(*) FROM word_answers", [], |row| row.get(0))?;
-    let mut stmt =
-        conn.prepare("SELECT sitting_id, created_at FROM word_answers ORDER BY seq DESC LIMIT ?1")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT sitting_id, created_at FROM word_answers ORDER BY seq DESC LIMIT ?1",
+    )?;
     let latest = stmt
         .query_map([PACE_SAMPLE], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()?;

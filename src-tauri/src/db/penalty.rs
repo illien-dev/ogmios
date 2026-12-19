@@ -112,7 +112,7 @@ pub fn save(conn: &Connection, row: &PenaltyRow) -> Result<()> {
 /// `since`, and the last of them: what a streak is counted from. A pass of
 /// the refresh is no practice: it asks done words, and makes no penalty.
 fn streak_of(conn: &Connection, word_id: &str, since: i64) -> Result<(u32, Option<i64>)> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT a.seq, a.correct FROM word_answers a
          JOIN practice_sittings s ON s.id = a.sitting_id
          WHERE a.word_id = ?1 AND a.seq > ?2 AND s.kind = 'practice'
@@ -152,7 +152,7 @@ pub fn due(conn: &Connection, chapter_id: &str) -> Result<Option<Due>> {
     }
     // A word whose last answer in practice is a miss given since its last
     // penalty: only those can end on a streak.
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.id FROM chapter_words w
          LEFT JOIN word_penalties p ON p.word_id = w.id
          WHERE w.chapter_id = ?1

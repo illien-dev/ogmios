@@ -47,7 +47,7 @@ pub struct RecallWord {
 
 /// Misses in practice and in the refresh, by the word's key, in any chapter.
 fn practice_misses(conn: &Connection) -> Result<HashMap<String, u32>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.key, COUNT(*) FROM word_answers a
          JOIN chapter_words w ON w.id = a.word_id
          WHERE NOT a.correct GROUP BY w.key",
@@ -59,8 +59,9 @@ fn practice_misses(conn: &Connection) -> Result<HashMap<String, u32>> {
 /// Every word's events, oldest first, by its key: the answers that count
 /// (`memory::recall::counts`), and its uses.
 fn events(conn: &Connection) -> Result<HashMap<String, Vec<Event>>> {
-    let mut stmt = conn
-        .prepare("SELECT key, kind, created_at FROM word_events WHERE counts = 1 ORDER BY seq")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT key, kind, created_at FROM word_events WHERE counts = 1 ORDER BY seq",
+    )?;
     let rows = stmt
         .query_map([], |row| {
             Ok((
@@ -96,7 +97,7 @@ struct Found {
 /// it (`books::archive_book`): the ones never finished come here too, as
 /// learned when the book was deleted.
 fn book_words(conn: &Connection) -> Result<Vec<Found>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.key, w.id, w.lemma, w.forms, COALESCE(w.learned_at, a.archived_at) AS since
          FROM chapter_words w
          JOIN book_chapters c ON c.id = w.chapter_id
@@ -142,7 +143,7 @@ fn book_words(conn: &Connection) -> Result<Vec<Found>> {
 /// The words asked for in conversations, once each, from the first time.
 /// One the partner used has no translation to ask it by, and is not here.
 fn chat_words(conn: &Connection) -> Result<Vec<Found>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT asked, english, created_at FROM vocab
          WHERE asked IS NOT NULL ORDER BY created_at, rowid",
     )?;
@@ -172,7 +173,7 @@ fn chat_words(conn: &Connection) -> Result<Vec<Found>> {
 /// its own sense ([`book_words`]); one asked for in a conversation has none,
 /// and is left out by how it is written.
 fn known_keys(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT key FROM known_words")?;
+    let mut stmt = conn.prepare_cached("SELECT key FROM known_words")?;
     let keys = stmt.query_map([], |row| row.get(0))?;
     Ok(keys.collect::<rusqlite::Result<_>>()?)
 }
@@ -211,7 +212,7 @@ pub fn words(conn: &Connection) -> Result<Vec<RecallWord>> {
 /// The words learned in each chapter of a book, as the chapter's panel
 /// counts them: finished, and not marked known. Each by its chapter and key.
 pub fn book_learned(conn: &Connection, book_id: &str) -> Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.chapter_id, w.key FROM chapter_words w
          JOIN book_chapters c ON c.id = w.chapter_id
          WHERE c.book_id = ?1 AND w.done_at IS NOT NULL AND {NOT_KNOWN}"
@@ -308,7 +309,8 @@ pub fn understood(
 
 /// The keys of the words understood only with their sentence in the run.
 pub fn understood_keys(conn: &Connection, run_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT key FROM understood_recalls WHERE sitting_id = ?1")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT key FROM understood_recalls WHERE sitting_id = ?1")?;
     let rows = stmt.query_map([run_id], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -351,7 +353,7 @@ pub struct Asked {
 
 /// Every answer a run has kept, oldest first, whether it counts or not.
 pub fn asked(conn: &Connection, run_id: &str) -> Result<Vec<Asked>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT key, direction, kind = 'right' FROM word_events
          WHERE sitting_id = ?1 AND direction IS NOT NULL ORDER BY seq",
     )?;
@@ -423,7 +425,7 @@ pub fn used(conn: &Connection, key: &str, session_id: &str, now: DateTime<Utc>) 
 
 /// Fixes the learned words a conversation's partner is given, in order.
 pub fn set_session_words(conn: &Connection, session_id: &str, words: &[RecallWord]) -> Result<()> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "INSERT OR IGNORE INTO session_words (session_id, key, english, rank)
          VALUES (?1, ?2, ?3, ?4)",
     )?;
@@ -436,8 +438,8 @@ pub fn set_session_words(conn: &Connection, session_id: &str, words: &[RecallWor
 
 /// The words a conversation's partner was given, in order.
 pub fn session_words(conn: &Connection, session_id: &str) -> Result<Vec<String>> {
-    let mut stmt =
-        conn.prepare("SELECT english FROM session_words WHERE session_id = ?1 ORDER BY rank")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT english FROM session_words WHERE session_id = ?1 ORDER BY rank")?;
     let words = stmt.query_map([session_id], |row| row.get(0))?;
     Ok(words.collect::<rusqlite::Result<_>>()?)
 }
@@ -445,7 +447,7 @@ pub fn session_words(conn: &Connection, session_id: &str) -> Result<Vec<String>>
 /// The forms of the learned words a chapter has, the ones the learner has
 /// not said they know: what is marked where the book's English is shown.
 pub fn learned_forms(conn: &Connection, chapter_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.lemma, w.forms FROM chapter_words w
          WHERE w.chapter_id = ?1 AND {NOT_KNOWN}
            AND w.key IN (SELECT key FROM chapter_words WHERE learned_at IS NOT NULL)"
