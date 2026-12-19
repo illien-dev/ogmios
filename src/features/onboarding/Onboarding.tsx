@@ -128,7 +128,7 @@ export function Onboarding({
   const chooseNative = (code: string): void => {
     const uiLang = code === "es" ? "es" : "en";
     patch({ nativeLang: code, uiLang });
-    setUiLang(uiLang);
+    void setUiLang(uiLang);
   };
 
   const body: Record<Step, ReactNode> = {

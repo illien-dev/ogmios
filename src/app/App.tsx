@@ -46,9 +46,10 @@ export function App(): ReactNode {
   useEffect(() => {
     let live = true;
     Promise.all([getProfile(), getSettings(), import("./Workspace")])
-      .then(([profile, settings, opened]) => {
+      .then(async ([profile, settings, opened]) => {
         if (profile !== null) {
-          setUiLang(profile.uiLang);
+          // Before the app shows: it never opens in one language to change.
+          await setUiLang(profile.uiLang);
         }
         if (live) {
           setBoot({ state: "ready", profile, settings, opened });
@@ -98,7 +99,7 @@ export function App(): ReactNode {
   const { profile, settings } = boot;
   const { Onboarding, Workspace } = boot.opened;
   const setProfile = (next: Profile): void => {
-    setUiLang(next.uiLang);
+    void setUiLang(next.uiLang);
     setBoot({ ...boot, profile: next });
   };
   const setSettings = (next: Settings): void => {
