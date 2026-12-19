@@ -10,9 +10,10 @@ que más cuesta y lo que más importa. El usuario elige «Ambas» y espera los d
 
 - En una ronda de «Ambas», cada palabra de un libro se pregunta dos veces: una por cada lado.
 - Primero todas por un lado; después las mismas por el otro, en otro orden. El segundo lado nunca
-  sale justo después del primero, salvo cuando la ronda tiene una sola palabra.
+  sale justo después del primero mientras quede otra palabra por preguntar.
 - La palabra cuenta una vez: sube un escalón solo con los dos lados acertados. Un fallo en
-  cualquiera la baja un escalón y vuelve mañana; suma un solo fallo aunque falle los dos.
+  cualquiera la baja un escalón y vuelve a los días de ese escalón, mañana si cae al primero;
+  suma un solo fallo aunque falle los dos.
 - Tras fallar el primer lado, el segundo se pregunta igual, como refuerzo, y no cuenta.
 - 10 palabras son hasta 20 preguntas: la barra y los minutos ofrecidos cuentan preguntas.
 - El resumen cuenta palabras.

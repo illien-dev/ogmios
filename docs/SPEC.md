@@ -410,7 +410,7 @@ como "ya la sé". Las que usó el compañero no entran: no tienen traducción co
 - **Ambos:** cada palabra de un libro se pregunta por los dos lados en la misma ronda: primero
   todas por uno, después cada una por el otro, nunca la que se acaba de contestar mientras quede
   otra. Empieza por el lado contrario al de la ronda anterior. Sube un escalón solo con los dos
-  lados acertados; un fallo en cualquiera la baja uno, vuelve mañana y suma un solo fallo. Tras
+  lados acertados; un fallo en cualquiera la baja uno y suma un solo fallo. Tras
   fallar el primer lado, el segundo se pregunta igual y no cuenta. Salir con un solo lado
   acertado la deja pendiente, como estaba. 10 palabras son hasta 20 preguntas: la barra y los
   minutos cuentan preguntas; el resumen, palabras. Las pedidas en una charla solo se preguntan

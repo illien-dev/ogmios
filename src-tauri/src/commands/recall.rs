@@ -1305,6 +1305,64 @@ mod tests {
     }
 
     #[test]
+    fn a_word_missed_on_both_sides_is_missed_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 1);
+        {
+            // On its third step, with one miss behind it.
+            let ctx = desk.ctx();
+            let conn = ctx.conn().expect("conn");
+            for kind in ["right", "right", "right", "miss"] {
+                conn.execute(
+                    "INSERT INTO word_events (key, kind, created_at) VALUES ('w00', ?1, ?2)",
+                    rusqlite::params![kind, ts(t0())],
+                )
+                .expect("event");
+            }
+        }
+        let run = start(desk.ctx(), Ways::Both, days(8)).expect("start");
+        let (asked, summary) = sides(&desk, &run, days(8), |_| false);
+        assert_eq!(asked.len(), 2);
+        assert_eq!((summary.right, summary.missed), (0, 1));
+
+        let ctx = desk.ctx();
+        let word = recall::words(&ctx.conn().expect("conn"))
+            .expect("words")
+            .remove(0);
+        assert_eq!(word.standing.step, 1, "one step down, not two");
+        assert_eq!(word.effort, WordEffort::Mid, "two misses in all, not three");
+    }
+
+    #[test]
+    fn a_run_of_both_ways_of_ten_words_asks_twenty_questions() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        learned(&desk, "b", 14);
+        let ten = RecallPlan {
+            ways: Ways::Both,
+            effort: None,
+            size: Some(10),
+        };
+        let run = start_plan(desk.ctx(), ten, days(1)).expect("start");
+        assert_eq!(bar(&run.step), (0, 20));
+        let (asked, summary) = sides(&desk, &run, days(1), |_| true);
+        assert_eq!(asked.len(), 20);
+        let mut words: Vec<&String> = asked.iter().map(|(key, _)| key).collect();
+        words.sort();
+        words.dedup();
+        assert_eq!(words.len(), 10, "the size is of words, not of questions");
+        assert_eq!(
+            summary,
+            RecallSummary {
+                right: 10,
+                missed: 0,
+                left: 4
+            }
+        );
+    }
+
+    #[test]
     fn a_word_missed_on_its_first_side_is_still_asked_from_the_other() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
