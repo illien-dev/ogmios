@@ -48,7 +48,7 @@ const CARRIERS = new Set(["Presence", "Swap", "SittingStage", "Glyph"]);
 
 /** `screenKey` names everything these choose by, so `ScreenStage` swaps them. */
 const ROUTERS = new Set([
-  "src/app/App.tsx",
+  "src/app/Workspace.tsx",
   "src/features/books/BooksScreen.tsx",
   "src/features/books/SittingScreen.tsx",
   "src/features/listening/ListeningScreen.tsx",
