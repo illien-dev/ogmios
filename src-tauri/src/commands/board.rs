@@ -24,7 +24,8 @@ use crate::Ctx;
 
 /// The chapters of a book in reading order.
 fn chapter_ids(conn: &Connection, book_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT id FROM book_chapters WHERE book_id = ?1 ORDER BY idx")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT id FROM book_chapters WHERE book_id = ?1 ORDER BY idx")?;
     let ids = stmt.query_map([book_id], |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
@@ -77,7 +78,7 @@ pub(super) fn review_minutes(words: u32, pace: u64) -> u32 {
 /// finished in, as the review has it.
 pub fn book_reviews(ctx: Ctx<'_>, book_id: &str, now: DateTime<Utc>) -> Result<BookReviews> {
     let conn = ctx.conn()?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.id FROM chapter_words w
          JOIN book_chapters c ON c.id = w.chapter_id WHERE c.book_id = ?1",
     )?;
@@ -102,7 +103,7 @@ pub fn book_reviews(ctx: Ctx<'_>, book_id: &str, now: DateTime<Utc>) -> Result<B
 /// up to its "learned" and its total. A word nobody labelled has no kind.
 pub fn chapter_kinds(ctx: Ctx<'_>, chapter_id: &str) -> Result<Vec<KindCount>> {
     let conn = ctx.conn()?;
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.part_of_speech, COUNT(*), SUM(w.done_at IS NOT NULL)
          FROM chapter_words w
          WHERE w.chapter_id = ?1 AND {NOT_KNOWN}
@@ -141,8 +142,8 @@ pub fn days_to_read(left: u32, learned: u32) -> Option<u32> {
 /// any book, oldest first: a day is the 24 hours before the next one starts.
 fn learned_by_day(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<u32>> {
     let from = now - TimeDelta::days(i64::from(PACE_DAYS));
-    let mut stmt =
-        conn.prepare("SELECT done_at FROM chapter_words WHERE done_at > ?1 AND done_at <= ?2")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT done_at FROM chapter_words WHERE done_at > ?1 AND done_at <= ?2")?;
     let times = stmt
         .query_map([ts(from), ts(now)], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;

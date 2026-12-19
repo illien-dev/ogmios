@@ -172,13 +172,13 @@ pub fn claim(conn: &Connection, word_id: &str) -> Result<bool> {
 /// learner said they knew the word, so they know all it means so far. A
 /// mark no chapter has a word for waits for one ([`claim`]).
 pub fn bind(conn: &Connection) -> Result<usize> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT sense_id, key, created_at FROM known_words WHERE glosses IS NULL ORDER BY key",
     )?;
     let waiting = stmt
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
-    let mut words = conn.prepare(
+    let mut words = conn.prepare_cached(
         "SELECT id, sense_id FROM chapter_words
          WHERE key = ?1 AND sense_id IS NOT NULL ORDER BY created_at, id",
     )?;

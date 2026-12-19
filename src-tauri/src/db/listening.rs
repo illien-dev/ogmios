@@ -114,7 +114,7 @@ pub fn sitting(conn: &Connection, id: &str) -> Result<SittingRow> {
 
 /// The dictations left before their end, the latest first.
 pub fn unfinished(conn: &Connection) -> Result<Vec<SittingRow>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{SITTING} WHERE finished_at IS NULL ORDER BY started_at DESC, rowid DESC"
     ))?;
     let rows = stmt.query_map([], sitting_row)?;
@@ -123,7 +123,7 @@ pub fn unfinished(conn: &Connection) -> Result<Vec<SittingRow>> {
 
 /// The sentences of a dictation, in the order they are played.
 pub fn items(conn: &Connection, sitting_id: &str) -> Result<Vec<ItemRow>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT idx, sentence, reinforces, retry_of, listens, first_pace, pace, verdict,
                 right, total
          FROM dictation_items WHERE sitting_id = ?1 ORDER BY idx",
@@ -218,7 +218,7 @@ pub fn answer(
     if kept == 0 {
         return Err(Error::Invalid("no sentence to answer".into()));
     }
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT INTO dictation_words (sitting_id, idx, at, word, heard)
          VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
@@ -254,14 +254,14 @@ pub fn delete(conn: &Connection, sitting_id: &str) -> Result<()> {
 
 /// Every sentence dictated so far, answered or not.
 pub fn asked(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT DISTINCT sentence FROM dictation_items")?;
+    let mut stmt = conn.prepare_cached("SELECT DISTINCT sentence FROM dictation_items")?;
     let rows = stmt.query_map([], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Every sentence answered, the latest first.
 pub fn heard(conn: &Connection) -> Result<Vec<Heard>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT pace, right, total FROM dictation_items
          WHERE verdict IS NOT NULL ORDER BY answered_at DESC, rowid DESC",
     )?;
@@ -277,7 +277,7 @@ pub fn heard(conn: &Connection) -> Result<Vec<Heard>> {
 
 /// Every word dictated and whether it was typed, the oldest first.
 pub fn words(conn: &Connection) -> Result<Vec<(String, bool)>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.word, w.heard FROM dictation_words w
          JOIN dictation_items i ON i.sitting_id = w.sitting_id AND i.idx = w.idx
          ORDER BY i.answered_at, i.rowid, w.at",
@@ -323,7 +323,8 @@ pub fn book_of(conn: &Connection, chapter_id: &str) -> Result<(String, Vec<Strin
         ),
         "chapter",
     )?;
-    let mut stmt = conn.prepare("SELECT id FROM book_chapters WHERE book_id = ?1 ORDER BY idx")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT id FROM book_chapters WHERE book_id = ?1 ORDER BY idx")?;
     let chapters = stmt
         .query_map([&book_id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;

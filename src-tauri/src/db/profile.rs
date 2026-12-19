@@ -125,7 +125,7 @@ pub fn spelling(conn: &Connection) -> Result<Spelling> {
 }
 
 pub fn list_facts(conn: &Connection) -> Result<Vec<ProfileFact>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, text FROM profile_facts WHERE deleted = 0 ORDER BY created_at, rowid",
     )?;
     let facts = stmt

@@ -19,7 +19,7 @@ use crate::error::Result;
 /// another word, asked by what it is called: "boss" is not "boss fight",
 /// and "feet" is not "foot".
 pub fn alike(conn: &Connection, word_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT b.id FROM chapter_words a JOIN chapter_words b ON b.key = a.key AND b.id != a.id
          WHERE a.id = ?1 ORDER BY b.id",
     )?;
@@ -73,7 +73,7 @@ pub fn rivals(conn: &Connection, word_id: &str) -> Result<Vec<Rival>> {
             [&id],
             |row| row.get(0),
         )?;
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT w.chapter_id, b.title, c.book_id, c.idx, c.title, w.created_at, w.verb_form
              FROM chapter_words w JOIN book_chapters c ON c.id = w.chapter_id
              JOIN books b ON b.id = c.book_id WHERE w.id = ?1",

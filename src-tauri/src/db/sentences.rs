@@ -95,7 +95,7 @@ fn sentence(row: &Row<'_>) -> rusqlite::Result<Sentence> {
 /// not called bad since. With a `chapter`, only those of that chapter's
 /// sense of it; without, those of every chapter. The oldest first.
 pub fn bank(conn: &Connection, key: &str, chapter: Option<&str>) -> Result<Vec<Sentence>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{SENTENCE} WHERE s.key = ?1 AND s.reviewed AND NOT s.discarded
            AND (?2 IS NULL OR s.chapter_id = ?2)
          ORDER BY s.created_at, s.rowid"
@@ -146,8 +146,8 @@ pub fn also(conn: &Connection, id: &str) -> Result<Vec<String>> {
 
 /// Every form the word has in a sentence it was ever given.
 pub fn forms(conn: &Connection, key: &str) -> Result<Vec<String>> {
-    let mut stmt =
-        conn.prepare("SELECT DISTINCT form FROM word_sentences WHERE key = ?1 AND form != ''")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT DISTINCT form FROM word_sentences WHERE key = ?1 AND form != ''")?;
     let rows = stmt.query_map([key], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -225,7 +225,7 @@ pub fn writes_since(
 /// The sentences the word was asked with in the sitting or the run
 /// `sitting_id`, of practice or of the recall.
 pub fn shown_during(conn: &Connection, key: &str, sitting_id: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT s.id FROM word_sentences s WHERE s.key = ?1 AND (
            EXISTS (SELECT 1 FROM word_answers a WHERE a.sentence_id = s.id AND a.sitting_id = ?2)
            OR EXISTS (SELECT 1 FROM word_events e WHERE e.sentence_id = s.id AND e.sitting_id = ?2)
@@ -328,7 +328,7 @@ pub fn refuse(
 
 /// The sentences waiting to be looked at, the oldest first.
 pub fn unreviewed(conn: &Connection) -> Result<Vec<Sentence>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{SENTENCE} WHERE NOT s.reviewed ORDER BY s.created_at, s.rowid"
     ))?;
     let rows = stmt.query_map([], sentence)?;
@@ -365,7 +365,7 @@ pub fn review(conn: &Connection, id: &str, good: bool, labels: &Labels) -> Resul
 /// says the word means anywhere; and, for a word some other word is written
 /// alike to, the words that fix its sense.
 pub fn unlabelled(conn: &Connection) -> Result<Vec<Sentence>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{SENTENCE} WHERE s.reviewed AND NOT s.discarded
            AND (s.also IS NULL OR s.hints IS NULL OR s.general IS NULL
                 OR (s.cue IS NULL AND EXISTS (
@@ -446,7 +446,7 @@ pub fn regloss(conn: &Connection, sentence: &Sentence, labels: &Labels) -> Resul
 /// looked at yet keeps it until it is, so that it is looked at as the
 /// words its translation has.
 pub fn unaid(conn: &Connection, lang: &str) -> Result<usize> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, form, hint, COALESCE(hints, '[]'), hints IS NULL, key, sentence, reviewed,
                 chapter_id
          FROM word_sentences WHERE hint != ''",
@@ -527,7 +527,7 @@ fn unaided_all(row: &Kept, lang: &str, base: &[String]) -> (String, Vec<String>)
 /// `translations`, in every form their chapters write them: what a learner
 /// asked for the word of `key` in English may well type instead of it.
 pub fn rivals(conn: &Connection, key: &str, translations: &[String]) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT w.lemma, w.forms FROM chapter_words w
          JOIN word_translations t ON t.word_id = w.id AND t.source = 'extraction'
          WHERE w.key != ?1 AND t.text IN (SELECT value FROM json_each(?2))
@@ -567,7 +567,7 @@ pub fn part_of_speech(conn: &Connection, word_id: &str) -> Result<Option<PartOfS
 /// The words of a chapter the learner has not said they know, each with its
 /// key: the ones still to learn first, most frequent first.
 pub fn chapter_keys(conn: &Connection, chapter_id: &str) -> Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.id, w.key FROM chapter_words w
          WHERE w.chapter_id = ?1 AND {NOT_KNOWN}
          ORDER BY w.done_at IS NOT NULL, w.occurrences DESC, w.key"
@@ -620,7 +620,7 @@ pub fn meaning(
         let used = super::words::Used::load(conn, Some(key))?;
         return Ok((lemma, used.order(conn, (key, &word_id), part)?));
     }
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT english, asked FROM vocab WHERE asked IS NOT NULL ORDER BY created_at, rowid",
     )?;
     let asked = stmt

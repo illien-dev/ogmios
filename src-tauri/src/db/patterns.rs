@@ -108,7 +108,7 @@ fn decode((mut row, changed, focus, drill, review): RawPattern) -> Result<Patter
 }
 
 pub fn list_patterns(conn: &Connection) -> Result<Vec<PatternRow>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {PATTERN_COLUMNS} FROM patterns ORDER BY rowid"
     ))?;
     let raw = stmt
@@ -201,8 +201,8 @@ pub fn delete_pattern(conn: &Connection, id: &str) -> Result<()> {
 
 /// The patterns with an event in this session.
 pub fn in_session(conn: &Connection, session_id: &str) -> Result<Vec<String>> {
-    let mut stmt =
-        conn.prepare("SELECT DISTINCT pattern_id FROM pattern_events WHERE session_id = ?1")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT DISTINCT pattern_id FROM pattern_events WHERE session_id = ?1")?;
     let ids = stmt
         .query_map([session_id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -297,7 +297,7 @@ pub fn get_error_event(conn: &Connection, id: &str) -> Result<ErrorEvent> {
 
 /// Undisputed error events, newest first, across patterns or for one.
 pub fn error_events(conn: &Connection, pattern_id: Option<&str>) -> Result<Vec<ErrorEvent>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {ERROR_EVENT_COLUMNS} FROM pattern_events
          WHERE kind = 'error' AND disputed = 0 AND (?1 IS NULL OR pattern_id = ?1)
          ORDER BY created_at DESC, rowid DESC"
@@ -322,7 +322,7 @@ pub fn examples(conn: &Connection, pattern_id: &str, limit: usize) -> Result<Vec
 
 /// Every event, grouped by pattern, oldest first.
 pub fn events_by_pattern(conn: &Connection) -> Result<HashMap<String, Vec<Event>>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT pattern_id, kind, session_id, created_at, disputed FROM pattern_events
          ORDER BY created_at, rowid",
     )?;

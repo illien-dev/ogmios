@@ -118,7 +118,7 @@ pub fn sitting(conn: &Connection, id: &str) -> Result<SittingRow> {
 
 /// The sessions left before their end, the latest first.
 pub fn unfinished(conn: &Connection) -> Result<Vec<SittingRow>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "{SITTING} WHERE finished_at IS NULL ORDER BY started_at DESC, rowid DESC"
     ))?;
     let rows = stmt.query_map([], sitting_row)?;
@@ -127,7 +127,7 @@ pub fn unfinished(conn: &Connection) -> Result<Vec<SittingRow>> {
 
 /// The sentences of a session, in the order they are asked.
 pub fn items(conn: &Connection, sitting_id: &str) -> Result<Vec<ItemRow>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT idx, structure, topic, verb, verb_source, warm, retry_of, verdict
          FROM structure_items WHERE sitting_id = ?1 ORDER BY idx",
     )?;
@@ -235,7 +235,7 @@ pub fn delete(conn: &Connection, id: &str) -> Result<()> {
 /// What every finished session asked on each structure, oldest first, by
 /// the structure's key.
 pub fn rounds(conn: &Connection) -> Result<HashMap<String, Vec<Round>>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT i.structure, s.finished_at, SUM(i.verdict <> 'wrong'), COUNT(*)
          FROM structure_items i JOIN structure_sittings s ON s.id = i.sitting_id
          WHERE s.finished_at IS NOT NULL AND i.verdict IS NOT NULL
@@ -309,7 +309,7 @@ pub fn scanned(conn: &Connection, chapter_id: &str) -> Result<bool> {
 
 /// The structures a chapter was found to use, the most used first.
 pub fn chapter_structures(conn: &Connection, chapter_id: &str) -> Result<Vec<ChapterStructure>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT structure, count, example FROM chapter_structures
          WHERE chapter_id = ?1 ORDER BY count DESC, rowid",
     )?;
@@ -357,7 +357,7 @@ const WORDS: &str = "(part_of_speech IS NULL OR part_of_speech <> 'other')
 /// The words of a chapter the learner has not said they know, of any kind:
 /// the ones still open first, then the most used.
 pub fn chapter_words(conn: &Connection, chapter_id: &str, limit: u32) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT lemma FROM chapter_words WHERE chapter_id = ?1 AND {WORDS}
          ORDER BY done_at IS NOT NULL, occurrences DESC, rowid LIMIT ?2"
     ))?;
@@ -367,7 +367,7 @@ pub fn chapter_words(conn: &Connection, chapter_id: &str, limit: u32) -> Result<
 
 /// The keys of every word of the books a sentence can be asked to use.
 pub fn word_keys(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT DISTINCT key FROM chapter_words WHERE {WORDS}"
     ))?;
     let rows = stmt.query_map([], |row| row.get(0))?;

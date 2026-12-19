@@ -90,7 +90,11 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
+/// Every statement the commands run, kept compiled between calls.
+const STATEMENTS: usize = 128;
+
 fn prepare(conn: &Connection) -> Result<()> {
+    conn.set_prepared_statement_cache_capacity(STATEMENTS);
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     migrate(conn)?;

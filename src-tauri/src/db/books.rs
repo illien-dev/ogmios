@@ -37,7 +37,7 @@ pub fn insert_book(conn: &Connection, book: &NewBook<'_>, now: DateTime<Utc>) ->
             ts(now)
         ],
     )?;
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT INTO book_chapters (id, book_id, idx, title, words, text)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
@@ -91,7 +91,7 @@ fn chapter(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chapter> {
 }
 
 fn chapters(conn: &Connection, book_id: &str) -> Result<Vec<Chapter>> {
-    let mut stmt = conn.prepare(&format!("{CHAPTER} WHERE book_id = ?1 ORDER BY idx"))?;
+    let mut stmt = conn.prepare_cached(&format!("{CHAPTER} WHERE book_id = ?1 ORDER BY idx"))?;
     let rows = stmt.query_map([book_id], chapter)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -162,7 +162,7 @@ pub fn get_book(conn: &Connection, id: &str) -> Result<Book> {
 
 /// Every book on the shelf, newest first.
 pub fn list_books(conn: &Connection) -> Result<Vec<Book>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT id FROM books WHERE {SHELVED} ORDER BY created_at DESC, id"
     ))?;
     let ids = stmt
@@ -283,7 +283,7 @@ pub fn purge_book(conn: &Connection, id: &str) -> Result<()> {
 
 /// The books deleted with their words kept, the latest first.
 pub fn list_archived(conn: &Connection) -> Result<Vec<ArchivedBook>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT b.id, b.title, b.author, a.archived_at FROM books b
          JOIN archived_books a ON a.book_id = b.id
          ORDER BY a.archived_at DESC, b.id",

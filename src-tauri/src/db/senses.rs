@@ -120,7 +120,7 @@ fn agree<T: PartialEq>(mine: Option<T>, theirs: Option<T>) -> bool {
 pub fn siblings(conn: &Connection, word_id: &str) -> Result<Vec<(String, Vec<String>)>> {
     let word = meant(conn, word_id)?;
     let own = of(conn, word_id)?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT sense_id, part_of_speech FROM chapter_words
          WHERE key = ?1 AND id != ?2 AND sense_id IS NOT NULL
          ORDER BY created_at, rowid",
@@ -219,7 +219,7 @@ pub fn assign(conn: &Connection, word_id: &str) -> Result<()> {
 /// Gives every word that has none its sense, the oldest first; how many
 /// those were. The words kept before senses were are given theirs here.
 pub fn fill(conn: &Connection) -> Result<usize> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id FROM chapter_words WHERE sense_id IS NULL ORDER BY created_at, rowid",
     )?;
     let missing = stmt

@@ -23,7 +23,7 @@ pub fn start(conn: &Connection, chapter_id: &str, now: DateTime<Utc>) -> Result<
 
 /// The chapter's latest pass, if it was left before it ran out of words.
 pub fn unfinished(conn: &Connection, chapter_id: &str) -> Result<Option<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, finished_at IS NULL FROM practice_sittings
          WHERE chapter_id = ?1 AND kind = 'refresh'
          ORDER BY started_at DESC, rowid DESC LIMIT 1",
@@ -49,7 +49,7 @@ pub fn finish(conn: &Connection, id: &str, now: DateTime<Utc>) -> Result<()> {
 /// already answered in this pass. A word missed in the pass is not done, and
 /// one practised back to done was answered in it: neither is asked twice.
 pub fn left(conn: &Connection, pass: &SittingRow) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT w.id FROM chapter_words w
          WHERE w.chapter_id = ?1 AND w.done_at IS NOT NULL AND {NOT_KNOWN}
            AND w.id NOT IN (SELECT word_id FROM word_answers WHERE sitting_id = ?2)

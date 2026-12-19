@@ -29,7 +29,7 @@ impl Used {
     /// The answers given to the word of `key`, or to every word.
     pub fn load(conn: &Connection, key: Option<&str>) -> Result<Self> {
         let native = get_profile(conn)?.map_or_default(|profile| profile.native_lang);
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT w.key, a.answer FROM word_answers a
              JOIN chapter_words w ON w.id = a.word_id
              WHERE a.correct = 1 AND a.direction = ?2 AND (?1 IS NULL OR w.key = ?1)
@@ -81,8 +81,9 @@ pub fn stored_chunks(
         "DELETE FROM chapter_chunks WHERE chapter_id = ?1 AND (depth != ?2 OR total != ?3)",
         params![chapter_id, depth, total],
     )?;
-    let mut stmt =
-        conn.prepare("SELECT idx, items FROM chapter_chunks WHERE chapter_id = ?1 AND depth = ?2")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT idx, items FROM chapter_chunks WHERE chapter_id = ?1 AND depth = ?2",
+    )?;
     let rows = stmt.query_map(params![chapter_id, depth], |row| {
         Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -137,14 +138,15 @@ pub fn finish(
     words: &[Word],
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT OR IGNORE INTO chapter_words
            (id, chapter_id, key, lemma, forms, sentence, needs_context, occurrences, depth,
             created_at, part_of_speech, transitive, base, verb_form)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
     )?;
-    let mut translate =
-        conn.prepare("INSERT OR IGNORE INTO word_translations (word_id, text) VALUES (?1, ?2)")?;
+    let mut translate = conn.prepare_cached(
+        "INSERT OR IGNORE INTO word_translations (word_id, text) VALUES (?1, ?2)",
+    )?;
     for word in words {
         let id = new_id();
         let added = insert.execute(params![
@@ -187,7 +189,7 @@ pub fn finish(
 /// The keys of the words the chapter asks: the ones it has that the learner
 /// has not said they know.
 pub fn asked(conn: &Connection, chapter_id: &str) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT key FROM chapter_words
          WHERE chapter_id = ?1 AND NOT EXISTS (SELECT 1 FROM known_words k WHERE k.sense_id = chapter_words.sense_id)",
     )?;
@@ -418,7 +420,7 @@ pub fn unsaid(shown: &[String], said: &HashMap<String, String>) -> Vec<String> {
 /// has it in that sense was prepared with, the one the learner answers with
 /// most first; with no chapter left, what it meant when it was marked.
 pub fn known(conn: &Connection) -> Result<Vec<KnownWord>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT sense_id, key, lemma FROM known_words ORDER BY created_at DESC, key, sense_id",
     )?;
     let mut words = stmt
@@ -431,7 +433,7 @@ pub fn known(conn: &Connection) -> Result<Vec<KnownWord>> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, part_of_speech FROM chapter_words
          WHERE sense_id = ?1 ORDER BY created_at, id LIMIT 1",
     )?;
@@ -460,7 +462,7 @@ pub struct Learned {
 /// Every finished word, once each however many chapters have it, with the
 /// first time it was finished; the earliest first.
 pub fn learned(conn: &Connection) -> Result<Vec<Learned>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.lemma, MIN(w.done_at), w.id, w.key, w.part_of_speech
          FROM chapter_words w WHERE w.done_at IS NOT NULL
          GROUP BY w.key ORDER BY MIN(w.done_at), w.key",
@@ -495,7 +497,7 @@ pub fn learned(conn: &Connection) -> Result<Vec<Learned>> {
 /// ([`as_called`]), as practice shows them, and in their base form until
 /// then.
 pub fn list(conn: &Connection, chapter_id: &str) -> Result<Vec<BookWord>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, lemma, occurrences, done_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM known_words k WHERE k.sense_id = chapter_words.sense_id), part_of_speech, key,
                 sorted_at IS NOT NULL, verb_form, sentence, base, forms
@@ -552,7 +554,7 @@ pub fn list(conn: &Connection, chapter_id: &str) -> Result<Vec<BookWord>> {
 /// with those translations. A deleted book has only the words answered in
 /// it left (`books::archive_book`), and they come back in the recall.
 pub fn unlabelled(conn: &Connection) -> Result<Vec<LabelWord>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, lemma, sentence, base, forms, part_of_speech, verb_form,
                 part_of_speech IS NULL
                   OR (part_of_speech IN ('verb', 'phrasalVerb')
@@ -576,7 +578,7 @@ pub fn unlabelled(conn: &Connection) -> Result<Vec<LabelWord>> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     // The translations not said yet in the form the word is called by.
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT t.text FROM word_translations t
          JOIN chapter_words w ON w.id = t.word_id
          WHERE w.id = ?1 AND t.source = 'extraction'
@@ -593,7 +595,7 @@ pub fn unlabelled(conn: &Connection) -> Result<Vec<LabelWord>> {
             // What another chapter says the word means is asked of it too,
             // and is said in its form with its own: it is kept as its own.
             let own: Vec<String> = {
-                let mut own = conn.prepare(
+                let mut own = conn.prepare_cached(
                     "SELECT text FROM word_translations WHERE word_id = ?1 ORDER BY rowid",
                 )?;
                 let rows = own.query_map([&word.id], |row| row.get::<_, String>(0))?;
@@ -620,7 +622,7 @@ pub fn unlabelled(conn: &Connection) -> Result<Vec<LabelWord>> {
 /// The ids of the words of a chapter: the ones a run in the background puts
 /// to the model first when that chapter is the one open.
 pub fn of_chapter(conn: &Connection, chapter: &str) -> Result<std::collections::HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT id FROM chapter_words WHERE chapter_id = ?1")?;
+    let mut stmt = conn.prepare_cached("SELECT id FROM chapter_words WHERE chapter_id = ?1")?;
     let ids = stmt
         .query_map([chapter], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -634,7 +636,7 @@ pub fn of_chapter(conn: &Connection, chapter: &str) -> Result<std::collections::
 /// kind (`db::senses::siblings`): it is looked at once more, for that
 /// alone. Each comes with those other senses.
 pub fn unchecked(conn: &Connection) -> Result<Vec<CheckWord>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, lemma, sentence, part_of_speech, checked FROM chapter_words w
          WHERE checked = 0
             OR (sensed = 0 AND EXISTS (
@@ -654,7 +656,7 @@ pub fn unchecked(conn: &Connection) -> Result<Vec<CheckWord>> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT text FROM word_translations
          WHERE word_id = ?1 AND source = 'extraction' ORDER BY rowid",
     )?;
@@ -667,7 +669,7 @@ pub fn unchecked(conn: &Connection) -> Result<Vec<CheckWord>> {
     }
     // One looked at already, with no sense left to be one of, is not asked.
     let looked: std::collections::HashSet<String> = conn
-        .prepare("SELECT id FROM chapter_words WHERE checked = 1")?
+        .prepare_cached("SELECT id FROM chapter_words WHERE checked = 1")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     words.retain(|word| !looked.contains(&word.id) || !word.senses.is_empty());
@@ -792,7 +794,7 @@ fn replace_translations(conn: &Connection, id: &str, translations: &[String]) ->
         .map(|each| each.trim())
         .filter(|each| !each.is_empty())
         .collect();
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT text FROM word_translations WHERE word_id = ?1 AND source = 'extraction'",
     )?;
     let had: Vec<String> = stmt
@@ -807,8 +809,9 @@ fn replace_translations(conn: &Connection, id: &str, translations: &[String]) ->
             params![id, text],
         )?;
     }
-    let mut add =
-        conn.prepare("INSERT OR IGNORE INTO word_translations (word_id, text) VALUES (?1, ?2)")?;
+    let mut add = conn.prepare_cached(
+        "INSERT OR IGNORE INTO word_translations (word_id, text) VALUES (?1, ?2)",
+    )?;
     for text in new {
         if !had.iter().any(|each| key(each) == key(text)) {
             add.execute(params![id, text])?;
@@ -950,7 +953,7 @@ fn settled(conn: &Connection, sense: &str) -> Result<bool> {
 /// The words of a sense nobody answered or finished: the ones that leave
 /// when their sense turns out to be learned.
 fn untouched(conn: &Connection, sense: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT w.id FROM chapter_words w
          WHERE w.sense_id = ?1 AND w.done_at IS NULL AND w.learned_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM word_answers a WHERE a.word_id = w.id)",
@@ -980,7 +983,7 @@ fn looked(conn: &Connection, id: &str, look: &WordCheck) -> Result<bool> {
             ))
         },
     )?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT text FROM word_translations
          WHERE word_id = ?1 AND source = 'extraction' ORDER BY rowid",
     )?;
@@ -1115,7 +1118,7 @@ fn call(conn: &Connection, id: &str, whole: &str) -> Result<()> {
 /// has the longer word already is left as it is. Changes nothing the second
 /// time; how many words it renamed.
 pub fn rewhole(conn: &Connection) -> Result<usize> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, lemma, sentence, forms FROM chapter_words
          WHERE instr(sentence, '-') > 0 OR instr(forms, '-') > 0",
     )?;
@@ -1153,7 +1156,7 @@ pub fn put_persons(
     if asked.len() != persons.len() {
         return Ok(false);
     }
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "UPDATE word_translations SET in_form_persons = ?3
          WHERE word_id = ?1 AND text = ?2 AND source = 'extraction'
            AND in_form IS NOT NULL AND in_form_persons IS NULL",
@@ -1179,7 +1182,7 @@ pub fn put_in_form(conn: &Connection, id: &str, asked: &[String], said: &[String
     if asked.len() != said.len() || said.iter().any(|each| each.is_empty()) {
         return Ok(false);
     }
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "UPDATE word_translations SET in_form = ?3
          WHERE word_id = ?1 AND text = ?2 AND source = 'extraction' AND in_form IS NULL",
     )?;
@@ -1198,7 +1201,7 @@ pub fn put_in_form(conn: &Connection, id: &str, asked: &[String], said: &[String
 /// same translation, and only that one is kept. Changes nothing the second
 /// time; how many translations it changed.
 pub fn affirm(conn: &Connection, lang: &str) -> Result<usize> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT t.word_id, t.text, t.in_form, t.in_form_also, w.lemma, w.forms,
                 w.sentence
          FROM word_translations t JOIN chapter_words w ON w.id = t.word_id
@@ -1295,7 +1298,7 @@ pub fn put_also(
     if asked.len() != also.len() {
         return Ok(false);
     }
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "UPDATE word_translations SET in_form_also = ?3
          WHERE word_id = ?1 AND text = ?2 AND source = 'extraction'
            AND in_form IS NOT NULL AND in_form_also IS NULL",
