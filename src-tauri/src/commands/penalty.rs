@@ -154,6 +154,7 @@ pub fn answer(
         restarted: false,
         finished: false,
         step,
+        asked_form: None,
         ladder: None,
         understood: None,
     };
@@ -185,7 +186,10 @@ pub fn answer(
     }
     if judged.is_no_answer() && !tries.second && tries.rung == ALONE {
         let step = super::practice::step(&tx, &sitting, now)?;
-        return Ok(unanswered(step));
+        return Ok(PenaltyAnswer {
+            asked_form: judged.asked_form,
+            ..unanswered(step)
+        });
     }
     let correct = judged.is_right();
     due.row.trigger_seq = Some(due.trigger);
@@ -217,6 +221,7 @@ pub fn answer(
         restarted: !correct,
         finished,
         step,
+        asked_form: None,
         ladder: None,
         understood: None,
     })

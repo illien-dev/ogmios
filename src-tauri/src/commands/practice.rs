@@ -330,6 +330,12 @@ pub(super) struct Judged {
     pub accepted: Vec<String>,
     /// The translation in the form of the sentence, to point out.
     pub exact: Option<String>,
+    /// `exact` is the infinitive of a verb asked for in another form: the
+    /// sentence has the word in its base form ([`in_base`]).
+    pub exact_base: bool,
+    /// English → native, the answer was the word in another form than this
+    /// one: the form its translation is asked for in.
+    pub asked_form: Option<VerbForm>,
     /// The kind asked for and the kind of the word given, when it was a
     /// word of another kind from its root ([`other_kind`]).
     pub kind: Option<KindReminder>,
@@ -355,7 +361,8 @@ impl Judged {
 /// the word means in the form it is called by ([`plain`]), the same
 /// whatever sentence was drawn. English → native, what that sentence says
 /// for the word is pointed out when it is none of what is listed: how it
-/// came out there, never what was asked for.
+/// came out there, never what was asked for. When that is the infinitive of
+/// a verb asked for in another form, it is said to be ([`in_base`]).
 pub(super) fn by_word(
     conn: &Connection,
     word: &WordRow,
@@ -371,10 +378,25 @@ pub(super) fn by_word(
             articles(how.0),
             Spelling::Lenient,
         ) {
+            judged.exact_base = in_base(word, &sentence.hint, how.0);
             judged.exact = Some(sentence.hint.clone());
         }
     }
     Ok(judged)
+}
+
+/// Whether what a sentence says for a verb asked for in another form than
+/// its base form is that base form, an infinitive
+/// (`books::practice::is_base`): "disolverse" beside "dissolving", asked
+/// for as "disolviéndose". False for a word asked for in its base form:
+/// an infinitive beside it is another word, not another form.
+fn in_base(word: &WordRow, hint: &str, lang: &str) -> bool {
+    let verb = matches!(
+        word.part_of_speech,
+        Some(PartOfSpeech::Verb | PartOfSpeech::PhrasalVerb)
+    );
+    verb && word.in_form.is_some()
+        && is_base(hint, &word.translations, (lang, true), Spelling::Lenient)
 }
 
 /// Whether a right answer English → native to a verb asked in a form of its
@@ -552,15 +574,18 @@ pub(super) fn plain(
         Verdict::Miss
     };
     let asked = (how.0, word.part_of_speech);
+    let mut asked_form = None;
     if direction == Direction::Recognition
         && correct
         && !word.called_in_form()
         && off_base(answer, &word.translations, asked, how.1)
     {
         verdict = Verdict::WrongForm;
+        asked_form = Some(VerbForm::Base);
     }
     if direction == Direction::Recognition && correct && asked_off(word, answer, how) {
         verdict = Verdict::WrongForm;
+        asked_form = word.verb_form;
     }
     // Its stem may be the word's ("patada", "patear"): a word of another
     // kind is told so, unless it is itself one asked for.
@@ -609,6 +634,9 @@ pub(super) fn plain(
         verdict,
         accepted,
         exact: None,
+        exact_base: false,
+        // A word of another kind is told its kind, not its form.
+        asked_form: asked_form.filter(|_| verdict == Verdict::WrongForm),
         kind,
     })
 }
@@ -1008,6 +1036,7 @@ pub fn answer_shown(
         return Ok(AnswerResult {
             another,
             other_kind: judged.kind,
+            asked_form: judged.asked_form,
             ..unanswered(step(&tx, &sitting, now)?)
         });
     }
@@ -1038,6 +1067,8 @@ pub fn answer_shown(
         other_kind: None,
         helped: correct && shown.helped(),
         exact: judged.exact.as_deref().map(small),
+        exact_base: judged.exact_base,
+        asked_form: None,
         sentence: sentence.as_ref().map(whole),
         ladder: None,
         understood: None,
@@ -1056,6 +1087,8 @@ fn unanswered(step: PracticeStep) -> AnswerResult {
         other_kind: None,
         helped: false,
         exact: None,
+        exact_base: false,
+        asked_form: None,
         sentence: None,
         ladder: None,
         understood: None,

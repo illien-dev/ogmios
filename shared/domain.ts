@@ -724,6 +724,16 @@ export interface SentenceVerdict {
    * answer was right in its base form: it is pointed out.
    */
   exact: string | null;
+  /**
+   * `exact` is the infinitive of a verb asked for in another form: how its
+   * sentence has it, never what was asked for, and it is said so.
+   */
+  exactBase: boolean;
+  /**
+   * No answer yet, English → native: the answer was the word in another form
+   * than this one, the form its translation is asked for in.
+   */
+  askedForm: VerbForm | null;
   /** The sentence the word was asked with, when it was asked with one. */
   sentence: ShownSentence | null;
   /** No answer yet: the next step of a word written alike to another one. */

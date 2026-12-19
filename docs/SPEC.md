@@ -574,7 +574,13 @@ repaso rápido antes de leer no cambia.
 - **Inglés → nativo:** la palabra como se llama. Vale cualquiera de los significados de su
   sentido, en la forma que dice la palabra. «Se acepta» los lista todos, siempre los mismos para esa tarjeta, también los sinónimos que las frases sumaron al sentido: lo que se acepta se muestra. Al mostrarse la frase, la palabra va resaltada y, si lo que la frase dice por ella
   no es ninguno de los listados, se señala como nota («En esta frase: similares al liquen»):
-  cómo quedó ahí, nunca lo que se pedía. Un verbo que es palabra propia en una forma se lista en
+  cómo quedó ahí, nunca lo que se pedía. Si es el infinitivo de un verbo pedido en otra forma, la
+  nota lo dice («En esta frase va en infinitivo: disolverse») y no se resalta: tras un fallo, lo
+  resaltado es lo que se acepta. La palabra en otra forma que la pedida no es respuesta todavía:
+  el aviso ámbar nombra la forma pedida («la pido en forma -ing: el gerundio»), nunca la frase, y
+  esa forma se rodea en la fila de formas. «Gerundio» e «infinitivo» van con subrayado punteado y,
+  al señalarlos, dicen en pocas palabras llanas qué son, con ejemplos que nunca son la palabra
+  pedida; solo a quien aprende desde el español, cuyas terminaciones nombran. Un verbo que es palabra propia en una forma se lista en
   esa forma con las traducciones que ya se dijeron en ella; un sinónimo que otro capítulo sumó
   al sentido y nadie dijo aún en esa forma no se lista, y vale en cualquier forma menos la base.
   Una forma escrita sin su acento sigue siendo esa forma («respondi», «respondio»), salvo que

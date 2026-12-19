@@ -11,6 +11,7 @@ import type {
   SenseTip,
   SentencePart,
   ShownSentence,
+  VerbForm,
   WordHint,
 } from "@shared/domain";
 import { Presence } from "@/components/motion/Presence";
@@ -29,6 +30,7 @@ import { cn } from "@/lib/cn";
 import { chime, prime, verdictTone } from "@/lib/chime";
 import { languageName } from "@/lib/text";
 import { DisputeNote } from "./DisputeNote";
+import { FormLine, formKey } from "./FormLine";
 import type { DisputeState } from "./sittingRun";
 import { Key } from "./TriageRun";
 import {
@@ -40,9 +42,10 @@ import {
   toneOf,
 } from "./PracticeBand";
 import { kindLine, retryKey } from "./retryLine";
-import { SenseHintCard, SenseTipLine } from "./SenseHelp";
+import { SenseHintCard } from "./SenseHelp";
 import { NextArrow } from "./SittingParts";
 import { Clue, Whole } from "./SittingClue";
+import { Verdict } from "./SittingVerdict";
 import { Context, whole } from "./SentenceContext";
 
 /**
@@ -79,6 +82,10 @@ export interface Checked {
   understood?: SenseTip | null;
   helped?: boolean;
   exact?: string | null;
+  /** `exact` is the infinitive of a verb asked for in another form. */
+  exactBase?: boolean;
+  /** No answer yet: the word came in another form than this one. */
+  askedForm?: VerbForm | null;
   sentence?: ShownSentence | null;
 }
 
@@ -106,57 +113,6 @@ function verdictWords(result: Checked, unknown: boolean, t: TFunction): string {
     return t("books.sitting.right");
   }
   return unknown ? t("books.sitting.shown") : t("books.sitting.wrong");
-}
-
-interface VerdictProps {
-  result: Checked;
-  /** The English answer, where there is one to hear. */
-  heard: string | null;
-}
-
-/** What comes under a verdict: what is accepted, and the form wanted. */
-function Verdict({ result, heard }: VerdictProps): ReactNode {
-  const { t } = useTranslation();
-  const exact = result.exact ?? null;
-  const understood = result.understood ?? null;
-  if (understood !== null) {
-    return (
-      <div className="flex flex-col items-center gap-2">
-        <SenseTipLine tip={understood} />
-      </div>
-    );
-  }
-  return (
-    <div className="flex flex-col items-center gap-2">
-      <Presence>
-        {result.accepted.length > 0 && (
-          <Reveal key="accepted" as="p" className="text-ink">
-            {t("books.sitting.accepted", { text: result.accepted.join(", ") })}
-            <Presence>
-              {heard !== null && (
-                <Reveal key="heard" as="span" kind="fade">
-                  <SpeakButton text={heard} className="ml-1" />
-                </Reveal>
-              )}
-            </Presence>
-          </Reveal>
-        )}
-      </Presence>
-      <Presence>
-        {exact !== null && (
-          <Reveal key="exact" as="p" className="text-ink-soft">
-            {t("books.sitting.exact")}{" "}
-            <strong
-              data-exact
-              className="inline-block rounded-sm bg-partial-soft px-1.5 font-medium text-partial motion-safe:animate-point"
-            >
-              {exact}
-            </strong>
-          </Reveal>
-        )}
-      </Presence>
-    </div>
-  );
 }
 
 interface SittingItemProps<Result extends Checked> {
@@ -263,6 +219,8 @@ export function SittingItem<Result extends Checked>({
   const [other, setOther] = useState(false);
   /** What came was a word of another kind from its root. */
   const [kind, setKind] = useState<KindReminder | null>(null);
+  /** What came was the word in another form than this one, asked for. */
+  const [askedForm, setAskedForm] = useState<VerbForm | null>(null);
   /** The step a word written alike to another one is on, from 0. */
   const [rung, setRung] = useState(0);
   /** On its steps: which word the answer was, and then its sentence. */
@@ -333,6 +291,7 @@ export function SittingItem<Result extends Checked>({
           setRung(ladder.rung);
           setOther(false);
           setKind(null);
+          setAskedForm(null);
           if (ladder.hint !== null) {
             setSense(ladder.hint);
           }
@@ -346,6 +305,7 @@ export function SittingItem<Result extends Checked>({
         const told = verdict.another ?? null;
         setOther(told !== null);
         setKind(verdict.otherKind ?? null);
+        setAskedForm(verdict.askedForm ?? null);
         if (told !== null) {
           // What tells the two words apart; hints that gave more stay.
           if (hints <= told.asked) {
@@ -434,8 +394,9 @@ export function SittingItem<Result extends Checked>({
   const discardable = bad !== null && dispute === null && !understood;
 
   // Why the answer is none yet: the step of a word written alike, another
-  // kind, or the form or the word the sentence does not want.
-  const retry = (): string => {
+  // kind, the form asked for by its name, or the form or the word the
+  // sentence does not want.
+  const retry = (): ReactNode => {
     if (rung === 1) {
       return t("books.sitting.otherMeaning");
     }
@@ -448,10 +409,15 @@ export function SittingItem<Result extends Checked>({
         ? t("books.sitting.otherMeaningRead")
         : t("books.sitting.otherMeaningLook");
     }
-    return (
-      kindLine(kind, t, item.verbForm) ??
-      t(retryKey(other, item.sentenceId !== null, toEnglish, item.verbForm))
-    );
+    const reminded = kindLine(kind, t, item.verbForm);
+    if (reminded !== null) {
+      return reminded;
+    }
+    const line =
+      askedForm === null
+        ? retryKey(other, item.sentenceId !== null, toEnglish, item.verbForm)
+        : formKey(askedForm, nativeLang);
+    return <FormLine line={line} form={askedForm} nativeLang={nativeLang} />;
   };
 
   // The card is drawn in the colour of its kind of word, and a verb shows
@@ -497,7 +463,10 @@ export function SittingItem<Result extends Checked>({
           <Presence>
             {item.verbForm !== null && (
               <Reveal key="forms" kind="fade">
-                <VerbForms form={item.verbForm} />
+                <VerbForms
+                  form={item.verbForm}
+                  pointed={result === null && again ? askedForm : null}
+                />
               </Reveal>
             )}
           </Presence>
@@ -684,7 +653,7 @@ export function SittingItem<Result extends Checked>({
         <Presence>
           {result !== null && (
             <Reveal key="result" className="flex flex-col items-center gap-5">
-              <Verdict result={result} heard={heard} />
+              <Verdict result={result} heard={heard} nativeLang={nativeLang} />
               <Presence>
                 {shown !== null && (
                   <Reveal key="shown">

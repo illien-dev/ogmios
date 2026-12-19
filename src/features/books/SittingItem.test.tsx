@@ -220,10 +220,10 @@ describe("a hint on a word", () => {
     const field = screen.getByLabelText("Your translation");
     await user.type(field, "removido{Enter}");
     expect(
-      await screen.findByText(
-        "That's the word, but I'm after its base form: the infinitive. Try once more.",
-      ),
-    ).toBeInTheDocument();
+      await screen.findByText(/I'm after its base form/u),
+    ).toHaveTextContent(
+      "That's the word, but I'm after its base form: the infinitive. Try once more.",
+    );
     // The sentence has the word in another form: it would point the wrong way.
     expect(asked).toEqual([]);
     expect(document.querySelector("mark")).toBeNull();
@@ -543,17 +543,30 @@ describe("a word asked with a sentence of its bank", () => {
     expect(screen.queryByRole("button", { name: "Bad sentence" })).toBeNull();
   });
 
-  test("the base translation of a word in another form gets one more try", async () => {
+  test("the base translation of a word in another form gets one more try, told the form asked for", async () => {
     const user = userEvent.setup();
     const held = stage({ ...SHOWN, context: null }, (_, second) =>
       second
         ? { ...PLAIN, correct: true, accepted: ["removió"], step: "next" }
-        : { correct: false, accepted: [], step: null, again: true },
+        : {
+            correct: false,
+            accepted: [],
+            step: null,
+            again: true,
+            askedForm: "past",
+          },
     );
+    // Nothing is pointed at until an answer came in another form.
+    expect(document.querySelector("[data-pointed]")).toBeNull();
     await user.keyboard("remover{Enter}");
-    expect(
-      await screen.findByText(/not the form this sentence needs/u),
-    ).toBeInTheDocument();
+    // The sentence asks nothing: the form the card shows does.
+    expect(await screen.findByText(/I'm after it in the/u)).toHaveTextContent(
+      "That's the word, but I'm after it in the past simple. Try once more.",
+    );
+    expect(screen.queryByText(/this sentence needs/u)).toBeNull();
+    expect(document.querySelector("[data-pointed]")?.textContent).toBe(
+      "past simple",
+    );
     await user.clear(screen.getByLabelText("Your translation"));
     await user.keyboard("removió{Enter}");
     expect(await screen.findByText(/Right/u)).toBeInTheDocument();
@@ -561,6 +574,109 @@ describe("a word asked with a sentence of its bank", () => {
       ["remover", false],
       ["removió", true],
     ]);
+  });
+
+  test("an -ing form given as an infinitive is told a gerund is asked for, and what one is", async () => {
+    const user = userEvent.setup();
+    const ing: PracticeItem = {
+      ...SHOWN,
+      context: null,
+      prompt: "stirring",
+      verbForm: "ing",
+    };
+    stage(ing, () => ({
+      correct: false,
+      accepted: [],
+      step: null,
+      again: true,
+      askedForm: "ing",
+    }));
+    await user.keyboard("remover{Enter}");
+    expect(await screen.findByText(/I'm after it in the/u)).toHaveTextContent(
+      "That's the word, but I'm after it in the -ing form: the gerund. Try once more.",
+    );
+    expect(document.querySelector("[data-pointed]")?.textContent).toBe(
+      "-ing form",
+    );
+    // The term is said in plain words to whoever asks, and gives no answer.
+    await user.hover(screen.getByRole("button", { name: "gerund" }));
+    const hint = await screen.findByRole("tooltip");
+    expect(hint).toHaveTextContent(/-ando or -iendo/u);
+    expect(hint).not.toHaveTextContent(/remov/u);
+  });
+
+  test("a gerund is only named to a learner whose language has it explained", async () => {
+    const user = userEvent.setup();
+    render(
+      <SittingItem
+        nativeLang="pt"
+        item={{ ...SHOWN, context: null, prompt: "stirring", verbForm: "ing" }}
+        check={() =>
+          Promise.resolve({
+            correct: false,
+            accepted: [],
+            step: null,
+            again: true,
+            askedForm: "ing" as const,
+          })
+        }
+        know={null}
+        dispute={null}
+        notice={null}
+        onDispute={null}
+        onNext={() => null}
+      />,
+    );
+    await user.keyboard("mexer{Enter}");
+    expect(await screen.findByText(/I'm after it in the/u)).toHaveTextContent(
+      "That's the word, but I'm after it in the -ing form. Try once more.",
+    );
+    expect(screen.queryByRole("button", { name: "gerund" })).toBeNull();
+  });
+
+  test("a sentence that has the word in its infinitive says so, and what is accepted is what is pointed out", async () => {
+    const user = userEvent.setup();
+    stage({ ...SHOWN, prompt: "stirring", verbForm: "ing" }, () => ({
+      ...PLAIN,
+      correct: false,
+      accepted: ["removiendo"],
+      step: "next",
+      exact: "remover",
+      exactBase: true,
+    }));
+    await user.keyboard("remover{Enter}");
+    expect(await screen.findByText("Not quite.")).toBeInTheDocument();
+    expect(document.querySelector("[data-accepted]")?.textContent).toBe(
+      "removiendo",
+    );
+    // How the sentence has it, never what the answer should have been.
+    expect(document.querySelector("[data-exact]")).toBeNull();
+    expect(document.querySelector("[data-exact-base]")).toHaveTextContent(
+      "In this sentence it's in the infinitive: remover",
+    );
+    await user.hover(screen.getByRole("button", { name: "infinitive" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /-ar, -er or -ir/u,
+    );
+  });
+
+  test("a right answer beside a sentence in the infinitive points nothing out", async () => {
+    const user = userEvent.setup();
+    stage({ ...SHOWN, prompt: "stirring", verbForm: "ing" }, () => ({
+      ...PLAIN,
+      correct: true,
+      accepted: ["removiendo"],
+      step: "next",
+      exact: "remover",
+      exactBase: true,
+    }));
+    await user.keyboard("removiendo{Enter}");
+    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    expect(screen.getByText("Accepted: removiendo")).toBeInTheDocument();
+    expect(document.querySelector("[data-accepted]")).toBeNull();
+    expect(document.querySelector("[data-exact-base]")).toHaveTextContent(
+      "In this sentence it's in the infinitive: remover",
+    );
   });
 
   test("a miss shows the translations in the form of the sentence, and no base form", async () => {

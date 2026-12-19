@@ -187,12 +187,21 @@ const FORMS = [
   "ing",
 ] as const satisfies readonly VerbForm[];
 
+interface VerbFormsProps {
+  form: VerbForm;
+  /**
+   * The form an answer was just told is asked for: it is ringed, so that the
+   * line that names it points somewhere. Null while nothing is.
+   */
+  pointed?: VerbForm | null;
+}
+
 /**
  * The forms of a verb on a row under the band, the one it is asked in filled
  * in the colour of a verb and the rest faint: all in one colour, since all
  * are a verb, and always in the same place, so the one asked is hard to miss.
  */
-export function VerbForms({ form }: { form: VerbForm }): ReactNode {
+export function VerbForms({ form, pointed = null }: VerbFormsProps): ReactNode {
   const { t } = useTranslation();
   return (
     <ol
@@ -204,11 +213,13 @@ export function VerbForms({ form }: { form: VerbForm }): ReactNode {
           key={each}
           aria-current={each === form ? "step" : undefined}
           data-verb-form={each === form ? each : undefined}
+          data-pointed={each === pointed ? "" : undefined}
           className={cn(
             "flex-auto rounded-lg px-2 py-1.5 text-center text-xs whitespace-nowrap transition-colors duration-300 ease-out-expo",
             each === form
               ? "bg-verb font-extrabold text-on-kind"
               : "font-medium text-ink-faint",
+            each === pointed && "outline-2 outline-offset-2 outline-ink",
           )}
         >
           {t(`books.sitting.verbForm.${each}`)}

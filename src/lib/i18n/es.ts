@@ -704,12 +704,17 @@ export const es: Catalog<typeof en> = {
       wrong: "Esta vez no.",
       shown: "Aquí está.",
       accepted: "Se acepta: {{text}}",
+      acceptedLabel: "Se acepta:",
       wrongForm:
         "Es la palabra, pero no la forma que pide esta frase. Prueba otra vez.",
       askedForm:
         "Es la palabra, pero no en la forma que te pido. Prueba otra vez.",
       baseForm:
-        "Es la palabra, pero la pido en su forma base: el infinitivo. Prueba otra vez.",
+        "Es la palabra, pero la pido en su forma base: el <term>infinitivo</term>. Prueba otra vez.",
+      namedForm:
+        "Es la palabra, pero la pido en <b>{{form}}</b>. Prueba otra vez.",
+      gerundForm:
+        "Es la palabra, pero la pido en <b>{{form}}</b>: el <term>gerundio</term>. Prueba otra vez.",
       otherWord: "Es correcto, pero aquí busco otra palabra. Prueba otra vez.",
       otherMeaning: "También es correcta, pero no es la que busco.",
       otherMeaningLook:
@@ -727,6 +732,13 @@ export const es: Catalog<typeof en> = {
       askedKind:
         "Recuerda: busco «{{asked}}»{{form}}. {{title}}: {{meaning}} Prueba otra vez.",
       exact: "En esta frase:",
+      exactBase: "En esta frase va en <term>infinitivo</term>:",
+      term: {
+        gerund:
+          "Dice que algo está pasando. Termina en -ando o -iendo, a veces con «se» pegado al final: cantando, lavándose.",
+        infinitive:
+          "El nombre del verbo. Termina en -ar, -er o -ir, a veces con «se» pegado al final: cantar, lavarse.",
+      },
       regularity: {
         regular: "regular",
         irregular: "irregular",

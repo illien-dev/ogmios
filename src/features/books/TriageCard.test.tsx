@@ -109,4 +109,10 @@ describe("why an answer on its own is no answer yet", () => {
       "books.sitting.askedForm",
     );
   });
+
+  test("English → native, a sentence asks nothing: only its blank does, the other way", () => {
+    expect(retryKey(false, true, false, "ing")).toBe("books.sitting.askedForm");
+    expect(retryKey(false, true, false, "base")).toBe("books.sitting.baseForm");
+    expect(retryKey(false, true, true, "past")).toBe("books.sitting.wrongForm");
+  });
 });

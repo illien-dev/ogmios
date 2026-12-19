@@ -9,6 +9,7 @@ import type {
   PracticeItem,
   PracticeStep,
   SenseTip,
+  VerbForm,
 } from "./domain.ts";
 
 /** A penalty under way, and the question it asks now. */
@@ -48,6 +49,7 @@ export interface PenaltyAnswer {
   finished: boolean;
   step: PracticeStep;
   /** As in `AnswerResult`. */
+  askedForm: VerbForm | null;
   ladder: Ladder | null;
   understood: SenseTip | null;
 }

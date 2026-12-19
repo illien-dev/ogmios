@@ -705,12 +705,17 @@ export const en = {
       wrong: "Not quite.",
       shown: "Here it is.",
       accepted: "Accepted: {{text}}",
+      acceptedLabel: "Accepted:",
       wrongForm:
         "That's the word, but not the form this sentence needs. Try once more.",
       askedForm:
         "That's the word, but not in the form I'm asking for. Try once more.",
       baseForm:
-        "That's the word, but I'm after its base form: the infinitive. Try once more.",
+        "That's the word, but I'm after its base form: the <term>infinitive</term>. Try once more.",
+      namedForm:
+        "That's the word, but I'm after it in the <b>{{form}}</b>. Try once more.",
+      gerundForm:
+        "That's the word, but I'm after it in the <b>{{form}}</b>: the <term>gerund</term>. Try once more.",
       otherWord:
         "That's right, but I'm after another word here. Try once more.",
       otherMeaning: "That's right too, but it's not the one I'm after.",
@@ -731,6 +736,13 @@ export const en = {
       askedKind:
         "Remember: I'm asking for “{{asked}}”{{form}}. {{title}}: {{meaning}} Try once more.",
       exact: "In this sentence:",
+      exactBase: "In this sentence it's in the <term>infinitive</term>:",
+      term: {
+        gerund:
+          "It says something is happening. In Spanish it ends in -ando or -iendo, sometimes with “se” stuck on the end: cantando, lavándose.",
+        infinitive:
+          "The name of the verb. In Spanish it ends in -ar, -er or -ir, sometimes with “se” stuck on the end: cantar, lavarse.",
+      },
       regularity: {
         regular: "regular",
         irregular: "irregular",

@@ -2032,6 +2032,95 @@ pub mod tests {
         assert!(matches!(refused, Err(Error::Invalid(_))));
     }
 
+    /// The verdict on "forzar" given twice to the word of this chapter,
+    /// once its sentence says `hint` for it.
+    fn missed_beside(desk: &Desk, chapter: &str, hint: &str) -> AnswerResult {
+        desk.db
+            .lock()
+            .expect("db")
+            .execute("UPDATE word_sentences SET hint = ?1, hints = NULL", [hint])
+            .expect("hint");
+        let sitting = desk.start(chapter, t0());
+        let asked = item(&sitting.step).clone();
+        assert_eq!(asked.direction, Direction::Recognition);
+        assert!(asked.sentence_id.is_some());
+        let missed = say(desk, &sitting, &asked, ("forzar", true));
+        assert!(!missed.correct && !missed.again);
+        missed
+    }
+
+    #[test]
+    fn a_sentence_that_has_a_form_in_its_infinitive_is_said_to() {
+        // "peeped" is "forzó", and its sentence says "forzar" for it: how
+        // it came out there, in its base form, never what was asked for.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let chapter = forced(&desk);
+        let missed = missed_beside(&desk, &chapter, "forzarse");
+        assert_eq!(missed.accepted, ["forzó"]);
+        assert_eq!(missed.exact.as_deref(), Some("forzarse"));
+        assert!(missed.exact_base);
+
+        // Another form of it is no infinitive.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let chapter = forced(&desk);
+        let missed = missed_beside(&desk, &chapter, "forzaba");
+        assert_eq!(missed.exact.as_deref(), Some("forzaba"));
+        assert!(!missed.exact_base);
+
+        // A word asked in its base form is asked for an infinitive: one its
+        // sentence has is another word, not another form.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let verb = Word {
+            part_of_speech: Some(PartOfSpeech::Verb),
+            ..peep()
+        };
+        let chapter = chapter_of(&desk, "She peeped in.", &[verb]);
+        stock(&desk, &chapter);
+        let missed = missed_beside(&desk, &chapter, "ojear");
+        assert_eq!(missed.accepted, ["asomarse"]);
+        assert_eq!(missed.exact.as_deref(), Some("ojear"));
+        assert!(!missed.exact_base);
+    }
+
+    #[test]
+    fn a_word_given_in_another_form_is_told_the_form_asked_for() {
+        // "peeped" is "forzó": its infinitive is told the past is asked for.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let chapter = forced(&desk);
+        let sitting = desk.start(&chapter, t0());
+        let asked = item(&sitting.step).clone();
+        let told = say(&desk, &sitting, &asked, ("forzar", false));
+        assert!(told.again);
+        assert_eq!(told.asked_form, Some(VerbForm::Past));
+        // Once it is a miss, the verdict says what is accepted instead.
+        assert_eq!(
+            say(&desk, &sitting, &asked, ("forzar", true)).asked_form,
+            None
+        );
+
+        // "peep" is "asomarse", whatever form its sentence has it in: a
+        // gerund is told the base form is asked for.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let desk = Desk::new(&dir);
+        let verb = Word {
+            part_of_speech: Some(PartOfSpeech::Verb),
+            verb_form: Some(VerbForm::Past),
+            ..peep()
+        };
+        let chapter = chapter_of(&desk, "She peeped in.", &[verb]);
+        stock(&desk, &chapter);
+        let sitting = desk.start(&chapter, t0());
+        let asked = item(&sitting.step).clone();
+        assert_eq!(asked.prompt, "peep");
+        let told = say(&desk, &sitting, &asked, ("asomándose", false));
+        assert!(told.again);
+        assert_eq!(told.asked_form, Some(VerbForm::Base));
+    }
+
     #[test]
     fn a_base_translation_missed_for_the_form_the_word_is_called_by_is_never_upheld() {
         let dir = tempfile::tempdir().expect("tempdir");
