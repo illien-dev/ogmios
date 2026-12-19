@@ -850,14 +850,24 @@ mod tests {
         };
         let mut stub = Stub::default();
         check_all(desk.ctx(), &mut stub, &open).expect("check");
-        let big: Vec<String> = [waiting(&desk, &first), waiting(&desk, &second)].concat();
-        let (before, after) = big.split_at(WORDS_PER_CALL);
+        // Which chapter holds the many words is left to chance, by its id:
+        // the first request takes them in order, and the second starts with
+        // what is left of the chapter then open.
+        let opened = waiting(&desk, &last);
+        let all = [
+            waiting(&desk, &first),
+            waiting(&desk, &second),
+            opened.clone(),
+        ]
+        .concat();
+        let (before, after) = all.split_at(WORDS_PER_CALL);
+        let (of_open, of_others): (Vec<String>, Vec<String>) = after
+            .iter()
+            .cloned()
+            .partition(|word| opened.contains(word));
         assert_eq!(
             stub.looked,
-            [
-                before.to_vec(),
-                [waiting(&desk, &last), after.to_vec()].concat()
-            ]
+            [before.to_vec(), [of_open, of_others].concat()]
         );
     }
 
