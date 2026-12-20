@@ -3641,7 +3641,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_word_understood_on_its_first_side_owes_no_other_side() {
+    fn a_word_understood_on_its_second_side_stays_as_it_was() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         let [cat, _, picture] = two_books(&desk, &blurring());
@@ -3651,9 +3651,23 @@ pub mod tests {
         learn_in(&desk, &cat);
         let later = t0() + TimeDelta::days(1);
         let run = recall::start(desk.ctx(), Ways::Both, later).expect("start");
-        let RecallStep::Item { item: asked, .. } = run.step.clone() else {
+        // Its English first, and right.
+        let RecallStep::Item { item: first, .. } = run.step.clone() else {
             panic!("a word is due")
         };
+        assert_eq!(first.direction, Direction::Production);
+        let blank = Shown {
+            sentence_id: first.sentence_id.as_deref(),
+            ..Shown::default()
+        };
+        let form = sentence_of(&desk, &first).form;
+        let half = recall::answer_shown(desk.ctx(), &run.id, "fuzzy", (&form, blank), later)
+            .expect("answer");
+        assert!(half.correct);
+        let RecallStep::Item { item: asked, .. } = half.step else {
+            panic!("the other side is owed")
+        };
+        assert_eq!(asked.direction, Direction::Recognition);
         let sentence = sentence_of(&desk, &asked);
         let (mine, other) = if sentence.chapter_id.as_deref() == Some(cat.as_str()) {
             ("peludo", "difuso")
@@ -3673,10 +3687,15 @@ pub mod tests {
         say("nope", 1);
         let understood = say(mine, 2);
         assert!(understood.understood.is_some());
-        // A run of both ways: it would ask the other side of a word it had
-        // found right. This one it did not, and it comes back whole.
+        // A run of both ways: the word counts with both sides right. This
+        // one was not found right from English, so its English alone moves
+        // nothing and it comes back whole.
         assert!(matches!(understood.step, RecallStep::Summary { .. }));
-        assert_eq!(desk.count("SELECT COUNT(*) FROM word_events"), 0);
+        assert_eq!(desk.count("SELECT COUNT(*) FROM word_events"), 1);
+        assert_eq!(
+            desk.count("SELECT COUNT(*) FROM word_events WHERE counts"),
+            0
+        );
     }
 
     #[test]

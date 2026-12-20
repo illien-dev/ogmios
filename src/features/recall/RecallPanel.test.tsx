@@ -183,7 +183,7 @@ describe("the daily recall", () => {
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
   });
 
-  test("a run of both ways asks its new words from both sides", async () => {
+  test("a run of both ways asks its words for their English first", async () => {
     seedMockReadiness();
     const user = userEvent.setup();
     render(<Section />);
@@ -194,17 +194,19 @@ describe("the daily recall", () => {
     await user.click(screen.getByRole("button", { name: "Start" }));
     await screen.findByLabelText("Your translation");
 
-    // The first from English, the next towards it.
-    const first = prompt();
-    await user.keyboard(`${RIGHT[first] ?? ""}{Enter}`);
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    // Towards English, the side hardest to recall: one word and the next.
+    const towardsEnglish = async (): Promise<void> => {
+      const [english] = Object.entries(RIGHT).find(
+        ([, spanish]) => spanish === prompt(),
+      ) ?? [""];
+      expect(english).not.toBe("");
+      await user.keyboard(`${english}{Enter}`);
+      expect(await screen.findByText("Right.")).toBeInTheDocument();
+    };
+    await towardsEnglish();
     await user.keyboard("{Enter}");
     await screen.findByLabelText("Your translation");
-    const [english] = Object.entries(RIGHT).find(
-      ([, spanish]) => spanish === prompt(),
-    ) ?? [""];
-    await user.keyboard(`${english}{Enter}`);
-    expect(await screen.findByText("Right.")).toBeInTheDocument();
+    await towardsEnglish();
   });
 
   test("a word that keeps slipping asks for nothing but the word", async () => {

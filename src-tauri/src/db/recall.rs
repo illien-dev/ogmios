@@ -367,23 +367,6 @@ pub fn asked(conn: &Connection, run_id: &str) -> Result<Vec<Asked>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The side a word began from the last time the recall asked it, if it ever
-/// did: the first one of the last run that asked it.
-pub fn began(conn: &Connection, key: &str) -> Result<Option<Direction>> {
-    Ok(conn
-        .query_row(
-            "SELECT direction FROM word_events
-             WHERE key = ?1 AND direction IS NOT NULL
-               AND sitting_id IS (SELECT sitting_id FROM word_events
-                                  WHERE key = ?1 AND direction IS NOT NULL
-                                  ORDER BY seq DESC LIMIT 1)
-             ORDER BY seq LIMIT 1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()?)
-}
-
 /// The sentence the last answer of a run was given to, when `seq` is that
 /// answer and it was given to one.
 pub fn latest_sentence(conn: &Connection, run_id: &str, seq: i64) -> Result<Option<String>> {
@@ -519,41 +502,11 @@ mod tests {
                 ("peep".to_owned(), back, false)
             ]
         );
-        assert_eq!(began(&conn, "peep").expect("began"), Some(there));
-        assert_eq!(began(&conn, "bank").expect("began"), None);
         let marks: Vec<Mark> = events(&conn).expect("events")["peep"]
             .iter()
             .map(|event| event.mark)
             .collect();
         assert_eq!(marks, [Mark::Miss], "only the answer that counts");
-    }
-
-    #[test]
-    fn a_word_began_from_the_first_side_of_its_last_run() {
-        let conn = open_in_memory().expect("db");
-        let plan = RecallPlan {
-            ways: Ways::Both,
-            effort: None,
-            size: None,
-        };
-        let now = Utc::now();
-        let (there, back) = (Direction::Recognition, Direction::Production);
-        let old = start(&conn, plan, now).expect("run");
-        record(
-            &conn,
-            &old,
-            ("peep", there),
-            ("a", true, false),
-            (None, now),
-        )
-        .expect("side");
-        record(&conn, &old, ("peep", back), ("b", true, true), (None, now)).expect("side");
-        assert_eq!(began(&conn, "peep").expect("began"), Some(there));
-
-        let new = start(&conn, plan, now).expect("run");
-        record(&conn, &new, ("peep", back), ("b", true, false), (None, now)).expect("side");
-        record(&conn, &new, ("peep", there), ("a", true, true), (None, now)).expect("side");
-        assert_eq!(began(&conn, "peep").expect("began"), Some(back));
     }
 
     #[test]

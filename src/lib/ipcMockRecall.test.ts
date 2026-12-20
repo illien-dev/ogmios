@@ -87,11 +87,11 @@ describe("the mock's daily recall", () => {
     const first = asked.slice(0, words);
     const second = asked.slice(words);
     expect(new Set(first.map(([key]) => key)).size).toBe(words);
-    for (const [key, side] of first) {
+    // Towards English first, then from English.
+    expect(first.every(([, side]) => side === "production")).toBe(true);
+    for (const [key] of first) {
       const again = second.filter(([other]) => other === key);
-      expect(again).toEqual([
-        [key, side === "recognition" ? "production" : "recognition"],
-      ]);
+      expect(again).toEqual([[key, "recognition"]]);
     }
     // The second side never comes right after its first.
     expect(first.at(-1)?.[0]).not.toBe(second[0]?.[0]);
