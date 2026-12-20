@@ -1,7 +1,7 @@
 {
   "name": "ogmios",
   "private": true,
-  "version": "0.40.8",
+  "version": "0.41.0",
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
