@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.41.0](https://github.com/illien-dev/ogmios/compare/v0.40.8...v0.41.0) (2026-12-20)
+
+
+### Features
+
+* ask both sides of a word in a review of both ways ([#127](https://github.com/illien-dev/ogmios/issues/127)) ([00995d6](https://github.com/illien-dev/ogmios/commit/00995d620b635be5773e9bd643c696fe75539681))
+
+
+### Bug Fixes
+
+* make the duplicate check run again ([#134](https://github.com/illien-dev/ogmios/issues/134)) ([6e1aa12](https://github.com/illien-dev/ogmios/commit/6e1aa12f71363d6d3cc2a09d3d01b1539109ecde))
+* name the form a verb card asks for ([#126](https://github.com/illien-dev/ogmios/issues/126)) ([f75ca0b](https://github.com/illien-dev/ogmios/commit/f75ca0b228f0ee639b6d5e9b8f7ea6541374b693))
+* stop the label order test from failing by chance ([#135](https://github.com/illien-dev/ogmios/issues/135)) ([4a7b82c](https://github.com/illien-dev/ogmios/commit/4a7b82ce97cf3ae8667b8c64c50013758f97340a))
+
+
+### Performance
+
+* build the release for speed, not for size ([#129](https://github.com/illien-dev/ogmios/issues/129)) ([66715ac](https://github.com/illien-dev/ogmios/commit/66715aca31d12c439e63bde350a69fbc57031a85))
+* fetch Spanish only when a learner asks for it ([#132](https://github.com/illien-dev/ogmios/issues/132)) ([a0c3887](https://github.com/illien-dev/ogmios/commit/a0c3887a1445ba72b2cdede9125fa834759d6edd))
+* fetch the screens behind the first frame ([#131](https://github.com/illien-dev/ogmios/issues/131)) ([138c501](https://github.com/illien-dev/ogmios/commit/138c501cb6b403bbb14fa099d8a9db5a57db56d8))
+* keep the database's statements compiled between calls ([#133](https://github.com/illien-dev/ogmios/issues/133)) ([f705974](https://github.com/illien-dev/ogmios/commit/f705974ee94786691b71ea683735af4e88cff1b1))
+* keep the mock backend out of the app's startup ([#130](https://github.com/illien-dev/ogmios/issues/130)) ([fa9c62b](https://github.com/illien-dev/ogmios/commit/fa9c62b011b1430ade98c9047ee57b3778a58a3f))
+
 ## [0.40.8](https://github.com/illien-dev/ogmios/compare/v0.40.7...v0.40.8) (2026-12-18)
 
 
