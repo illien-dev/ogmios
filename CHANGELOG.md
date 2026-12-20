@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/illien-dev/ogmios/compare/v0.41.0...v0.42.0) (2026-12-20)
+
+
+### Features
+
+* ask for the english first in a review of both ways ([#137](https://github.com/illien-dev/ogmios/issues/137)) ([190dcb8](https://github.com/illien-dev/ogmios/commit/190dcb8c134c82a527077a3037b2ec0a3d935512))
+
 ## [0.41.0](https://github.com/illien-dev/ogmios/compare/v0.40.8...v0.41.0) (2026-12-20)
 
 
