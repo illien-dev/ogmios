@@ -4,7 +4,7 @@
  * asks the words of its effort, as many as it was started for, and a word
  * missed in it is due again for the next run: the mock has no tomorrow. A
  * run of one way asks each word once. A run of both ways asks every word
- * from one side and then each from the other, never the one just answered
+ * for its English and then each from English, never the one just answered
  * while another is owed, and the word counts once: it goes a step up only
  * with both sides right, and one down with a miss on either. Its shelf comes
  * with a history: of the words in shelf order, every third from the first
@@ -72,14 +72,11 @@ interface Run {
 let runs: Map<string, Run> = new Map();
 /** The words answered right: they are not due again. */
 let held: Set<string> = new Set();
-/** The side each word began from, the last time it was asked. */
-let sides: Map<string, Direction> = new Map();
 
 /** Forgets every run, and every answer. */
 export function resetMockRecall(): void {
   runs = new Map();
   held = new Set();
-  sides = new Map();
 }
 
 /** The learned words the learner has not said they know. */
@@ -177,19 +174,11 @@ function turn(run: Run): number {
 }
 
 /**
- * The side a run first asks a word from. A run of both ways starts a word
- * from the other side than it began from the last time, and one never asked
- * by the turn of the run it is asked on.
+ * The side a run first asks a word from. A run of both ways always asks for
+ * the English first, the side hardest to recall.
  */
-function way(word: BookWord, run: Run): Direction {
-  if (run.ways !== "both") {
-    return run.ways;
-  }
-  const began = sides.get(word.lemma);
-  if (began !== undefined) {
-    return other(began);
-  }
-  return turn(run) % 2 === 0 ? "recognition" : "production";
+function way(run: Run): Direction {
+  return run.ways === "both" ? "production" : run.ways;
 }
 
 /** The word as a run asks it: in the recall it goes by its key. */
@@ -209,7 +198,7 @@ function stepOf(run: Run): RecallStep {
   if (word !== undefined && room > 0) {
     return {
       type: "item",
-      item: shown(word, way(word, run)),
+      item: shown(word, way(run)),
       progress: {
         value: answered,
         total: answered + questions(room, run.ways) + others.length,
@@ -312,7 +301,7 @@ function asking(sittingId: string, key: string): Asking {
   if (word === undefined) {
     throw new PracticeError("invalid", "this word is not being asked");
   }
-  return { run, word, direction: way(word, run), first: null };
+  return { run, word, direction: way(run), first: null };
 }
 
 /** The hint to a word a run is asking. */
@@ -352,7 +341,6 @@ function answer(
   run.last = key;
   if (first === null) {
     run.first.set(key, { direction, right: correct });
-    sides.set(key, direction);
   } else {
     run.second.add(key);
   }

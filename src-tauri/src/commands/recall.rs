@@ -4,8 +4,9 @@
 //! back sooner (`memory::recall`).
 //!
 //! A run of one way asks each word once. A run of both ways asks a word of a
-//! book from both sides: every word from one, then each from the other, so
-//! that the second never comes right after the first. The word counts once
+//! book from both sides: every word towards English, the side hardest to
+//! recall, then each from English, so that the second never comes right
+//! after the first. The word counts once
 //! (`memory::recall::counts`): it goes up only with both sides right.
 //!
 //! Its answers are events of the word, never answers of a chapter: a miss
@@ -173,17 +174,17 @@ fn asking(
         .into_iter()
         .find(|word| word.key == key)
         .ok_or_else(refused)?;
-    let side = way(conn, &word, (run.ways, taken.turn()))?;
+    let side = way(&word, run.ways);
     Ok((word, side, None))
 }
 
-/// Which way a run first asks the word on this `turn` of it
+/// Which way a run of these `ways` first asks the word
 /// (`memory::recall::direction`).
-fn way(conn: &Connection, word: &RecallWord, (ways, turn): (Ways, usize)) -> Result<Direction> {
-    Ok(match word.source {
-        Source::Book { .. } => direction(recall::began(conn, &word.key)?, turn, ways),
+fn way(word: &RecallWord, ways: Ways) -> Direction {
+    match word.source {
+        Source::Book { .. } => direction(ways),
         Source::Chat { .. } => Direction::Production,
-    })
+    }
 }
 
 /// The learned words due by `now` that a run of these `ways` asks, the most
@@ -288,7 +289,7 @@ fn step(conn: &Connection, run: &RunRow, now: DateTime<Utc>) -> Result<RecallSte
         let (book, chat) = sources(first.get(..room).unwrap_or_default());
         let left = questions(book, chat, run.ways).saturating_add(second.len());
         return Ok(RecallStep::Item {
-            item: asked(conn, word, way(conn, word, (run.ways, turn))?, &run.id)?,
+            item: asked(conn, word, way(word, run.ways), &run.id)?,
             progress: pass_progress(answered, left),
         });
     }
@@ -1082,7 +1083,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_of_both_ways_starts_a_word_from_the_other_side_the_next_time() {
+    fn a_run_of_both_ways_always_asks_a_word_for_its_english_first() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 1);
@@ -1096,9 +1097,11 @@ mod tests {
             ["w00"]
         );
 
-        // And back again, however it stands.
+        // The same the next time, whichever side its stored answers began
+        // from: runs once took turns, and a word that last began towards
+        // English was then asked from English.
         let run = start(desk.ctx(), Ways::Both, days(30)).expect("start");
-        assert_eq!(shown(&run.step).direction, Direction::Recognition);
+        assert_eq!(shown(&run.step).direction, Direction::Production);
 
         // A run of one way keeps to it.
         let run = start(desk.ctx(), Ways::Production, days(30)).expect("start");
@@ -1106,15 +1109,15 @@ mod tests {
     }
 
     #[test]
-    fn a_word_missed_from_one_side_comes_back_from_the_other() {
+    fn a_missed_word_comes_back_asked_for_its_english_first() {
         let dir = tempfile::tempdir().expect("tempdir");
         let desk = Desk::new(&dir);
         learned(&desk, "b", 1);
         let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
-        assert_eq!(shown(&run.step).direction, Direction::Recognition);
+        assert_eq!(shown(&run.step).direction, Direction::Production);
         reply(&desk, &run, &run.step, false, days(1));
 
-        // Still new, and now asked for its English.
+        // Still new, and asked for its English again.
         let run = start(desk.ctx(), Ways::Both, days(2)).expect("start");
         assert_eq!(shown(&run.step).direction, Direction::Production);
         // The hint and the answer go the way it was shown.
@@ -1232,10 +1235,9 @@ mod tests {
         once.sort();
         once.dedup();
         assert_eq!(once.len(), 3, "every word before any comes again");
-        // Never asked: by the turn, so the run starts from both sides.
+        // Towards English first, the side that costs the most.
         let began: Vec<Direction> = first.iter().map(|(_, side)| *side).collect();
-        let (there, back) = (Direction::Recognition, Direction::Production);
-        assert_eq!(began, [there, back, there]);
+        assert_eq!(began, [Direction::Production; 3]);
         for (key, side) in first {
             let again: Vec<Direction> = second
                 .iter()
@@ -1376,18 +1378,19 @@ mod tests {
         learned(&desk, "b", 1);
         let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
         let missed = reply(&desk, &run, &run.step, false, days(1));
-        // Due tomorrow now, and asked for its English all the same.
+        // Due tomorrow now, and asked from English all the same.
         assert_eq!(due_now(&desk, days(1)), 0);
         let item = shown(&missed.step);
         assert_eq!(
             (item.word_id.as_str(), item.direction),
-            ("w00", Direction::Production)
+            ("w00", Direction::Recognition)
         );
         assert_eq!(bar(&missed.step), (1, 2));
         let clue = hint(desk.ctx(), &run.id, "w00", (None, 1), days(1)).expect("hint");
-        assert_eq!(clue.mask.expect("mask").chars().count(), "w00".len());
+        let letters = translation("w00").chars().count();
+        assert_eq!(clue.mask.expect("mask").chars().count(), letters);
         let last = reply(&desk, &run, &missed.step, true, days(1));
-        assert_eq!(last.accepted, ["w00"]);
+        assert_eq!(last.accepted, [translation("w00")]);
         assert_eq!(
             last.step,
             RecallStep::Summary {
@@ -1410,9 +1413,9 @@ mod tests {
         let desk = Desk::new(&dir);
         learned(&desk, "b", 1);
         let run = start(desk.ctx(), Ways::Both, days(1)).expect("start");
-        assert_eq!(shown(&run.step).direction, Direction::Recognition);
+        assert_eq!(shown(&run.step).direction, Direction::Production);
         let half = reply(&desk, &run, &run.step, true, days(1));
-        assert_eq!(shown(&half.step).direction, Direction::Production);
+        assert_eq!(shown(&half.step).direction, Direction::Recognition);
 
         // Left here: one side right is not the word.
         assert_eq!(
@@ -1424,7 +1427,7 @@ mod tests {
                 firm: 0
             }
         );
-        // The next run asks it whole, from the other side first.
+        // The next run asks it whole, for its English first again.
         let next = start(desk.ctx(), Ways::Both, days(1)).expect("start");
         assert_eq!(bar(&next.step), (0, 2));
         assert_eq!(shown(&next.step).direction, Direction::Production);
@@ -1447,7 +1450,7 @@ mod tests {
         let item = shown(&again);
         assert_eq!(
             (item.word_id.as_str(), item.direction),
-            ("w00", Direction::Production)
+            ("w00", Direction::Recognition)
         );
         assert_eq!(bar(&again), (1, 2));
         // And the miss with it: the word is as it was.

@@ -157,22 +157,13 @@ pub fn questions(book: usize, chat: usize, ways: Ways) -> usize {
 }
 
 /// Which way a word is first asked in a run of these `ways`: the one way of
-/// a run of one, and by turns in a run of both. A word starts from the other
-/// side than it began from the `last` time it was asked, right or missed;
-/// one never asked goes by the `turn` of the run it is asked on, so that a
-/// run of new words starts from both sides. In a run of both it is then
-/// asked from the [`other`] side too.
-pub fn direction(last: Option<Direction>, turn: usize, ways: Ways) -> Direction {
-    let from_english = match (ways, last) {
-        (Ways::Recognition, _) => true,
-        (Ways::Production, _) => false,
-        (Ways::Both, Some(last)) => last == Direction::Production,
-        (Ways::Both, None) => turn.is_multiple_of(2),
-    };
-    if from_english {
-        Direction::Recognition
-    } else {
-        Direction::Production
+/// a run of one. A run of both always asks for the English first, the side
+/// that is hardest to recall, and then from the [`other`] side: a word read
+/// in English just before would give its own answer away.
+pub fn direction(ways: Ways) -> Direction {
+    match ways {
+        Ways::Recognition => Direction::Recognition,
+        Ways::Production | Ways::Both => Direction::Production,
     }
 }
 
@@ -315,34 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn a_run_of_both_ways_asks_a_word_by_turns() {
+    fn a_run_of_both_ways_asks_for_the_english_first() {
         let (there, back) = (Direction::Recognition, Direction::Production);
-        // From the other side than the last time, whatever the turn.
-        assert_eq!(direction(Some(there), 0, Ways::Both), back);
-        assert_eq!(direction(Some(back), 1, Ways::Both), there);
-        assert_eq!(direction(Some(back), 0, Ways::Recognition), there);
-        assert_eq!(direction(Some(there), 1, Ways::Production), back);
-    }
-
-    #[test]
-    fn a_run_of_both_ways_asks_its_new_words_from_both_sides() {
-        let sides: Vec<Direction> = (0..4)
-            .map(|turn| direction(None, turn, Ways::Both))
-            .collect();
-        assert_eq!(
-            sides,
-            [
-                Direction::Recognition,
-                Direction::Production,
-                Direction::Recognition,
-                Direction::Production
-            ]
-        );
-        assert_eq!(
-            direction(None, 1, Ways::Recognition),
-            Direction::Recognition
-        );
-        assert_eq!(direction(None, 0, Ways::Production), Direction::Production);
+        assert_eq!(direction(Ways::Both), back);
+        assert_eq!(other(direction(Ways::Both)), there);
+        // A run of one way keeps to it.
+        assert_eq!(direction(Ways::Recognition), there);
+        assert_eq!(direction(Ways::Production), back);
     }
 
     #[test]
