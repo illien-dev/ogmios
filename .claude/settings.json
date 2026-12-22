@@ -31,7 +31,7 @@
         "hooks": [
           {
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-gate.sh",
-            "statusMessage": "Checking CLAUDE.md budget and lint…",
+            "statusMessage": "Checking AGENTS.md budget and lint…",
             "timeout": 180,
             "type": "command"
           }

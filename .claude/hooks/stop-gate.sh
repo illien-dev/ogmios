@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Before the assistant says it is done: CLAUDE.md within budget, oxlint clean,
+# Before the assistant says it is done: AGENTS.md within budget, oxlint clean,
 # prettier clean. Clippy and the test suites stay in `bun run check`; a gate
 # that costs minutes on every stop gets switched off.
 #
@@ -19,7 +19,7 @@ rounds=$(cat "$counter" 2>/dev/null || echo 0)
 
 report=""
 if ! out=$(bun test scripts/claude-md.test.ts 2>&1); then
-	report+=$'\n== CLAUDE.md budget ==\n'"$(tail -n 15 <<<"$out")"
+	report+=$'\n== AGENTS.md budget ==\n'"$(tail -n 15 <<<"$out")"
 fi
 if [[ -d node_modules ]]; then
 	if ! out=$(bunx oxlint --format unix 2>&1); then
