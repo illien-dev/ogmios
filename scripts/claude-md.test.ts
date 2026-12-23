@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * CLAUDE.md is read on every turn, so every line is paid for again each time,
+ * AGENTS.md is read on every turn, through the reference in CLAUDE.md, so every line is paid for again each time,
  * and a bloated file gets its instructions ignored. The budget keeps the rules
  * that are there being read.
  */
@@ -14,9 +14,9 @@ function tokensIn(text: string): number {
   return Math.ceil(text.replaceAll("\r\n", "\n").length / 4);
 }
 
-const text = readFileSync(join(import.meta.dirname, "..", "CLAUDE.md"), "utf8");
+const text = readFileSync(join(import.meta.dirname, "..", "AGENTS.md"), "utf8");
 
-describe("CLAUDE.md", () => {
+describe("AGENTS.md", () => {
   test(`is at most ${BUDGET} tokens`, () => {
     expect(tokensIn(text)).toBeLessThanOrEqual(BUDGET);
   });
@@ -36,5 +36,13 @@ describe("CLAUDE.md", () => {
     ].filter((rule) => !text.includes(rule));
 
     expect(missing).toEqual([]);
+  });
+
+  test("is the only copy: CLAUDE.md just references it", () => {
+    const claude = readFileSync(
+      join(import.meta.dirname, "..", "CLAUDE.md"),
+      "utf8",
+    );
+    expect(claude.trim()).toBe("@AGENTS.md");
   });
 });
